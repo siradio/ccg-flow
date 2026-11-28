@@ -1142,11 +1142,22 @@ async function exportRows(user, { from, to }) {
   return repo.exportRows({ from, to, entityIds });
 }
 
+// Suivi des charges (Lot 3) : tous les bons de commande émis des entités de l'utilisateur (toutes pour
+// un super_admin), avec montant commandé / réceptionné (à facturer) / écart et statut de réception. Le
+// filtre de période (sur la date de réception) est appliqué côté client. Réservé aux valideurs.
+async function chargesTracking(user) {
+  const entityIds = isSuperAdmin(user)
+    ? null
+    : [...new Set((user.roles || []).map(r => r.entity_id).filter(Boolean))];
+  if (entityIds && entityIds.length === 0) return [];
+  return repo.chargesTrackingRows({ entityIds });
+}
+
 module.exports = {
   getFullDetail, getFullDetailForUser, createDraft, updateDraft, addLine, updateLine, deleteLine, submit,
   quickAddSupplier, createQuoteRequest, sendQuoteRequest, sendQuoteRequestToSupplier, getQuoteRequestSupplierPdf, addQuote, updateQuote, selectQuote,
   markSupplierConsulted, reopenConsultation, updateDevise,
-  validateStep, rejectStep, requestChanges, listForUser, exportRows, markReception,
+  validateStep, rejectStep, requestChanges, listForUser, exportRows, chargesTracking, markReception,
   createReception, deleteReception, soldeReception, reopenReception,
   cancelDraft, requestCancellation, withdrawCancellation, decideCancellation,
 };

@@ -44,6 +44,15 @@ router.get('/export', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Suivi des charges (Lot 3) : bons de commande émis avec montant commandé / réceptionné (à facturer) /
+// écart et statut de réception. Même accès que l'export (valideurs). Filtre de période côté client.
+router.get('/charges-tracking', requireAuth, async (req, res, next) => {
+  try {
+    if (!canExport(req.user)) return res.status(403).json({ error: "Suivi des charges réservé aux membres de la chaîne de validation des achats." });
+    res.json(await service.chargesTracking(req.user));
+  } catch (e) { next(e); }
+});
+
 // ─── Référentiel « Types de frais » (TVA, Freight, Mise à FOB, Transport, Autres…) ─────────────
 // Défini AVANT GET /:id pour ne pas être capté par la route paramétrée. Lecture : tout accès au
 // module achats (gate requireSubModule('achats') au niveau du routeur). Écriture : super_admin ou

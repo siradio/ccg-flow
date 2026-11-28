@@ -179,6 +179,50 @@ async function exportRows({ from, to, entityIds }) {
   );
 }
 
+// Suivi des charges (Lot 3) : une ligne par bon de commande émis, avec le montant commandé (lignes de
+// la DA × prix retenu), le montant déjà réceptionné (= à facturer : Σ quantité reçue × prix retenu de
+// la ligne), le statut de réception et les dates de réception (min/max). Le filtre de période se fait
+// côté client sur la date de réception (décision métier), d'où l'absence de filtre de dates ici.
+async function chargesTrackingRows({ entityIds }) {
+  const params = [];
+  let entityClause = '';
+  if (entityIds) { params.push(entityIds); entityClause = `AND pr.entity_id = ANY($${params.length})`; }
+  return all(
+    `SELECT pr.numero, e.code AS entite, bu.nom AS business_unit, pr.objet,
+            TRIM(CONCAT(u.prenom, ' ', u.nom)) AS demandeur, pr.devise,
+            pr.reception_statut, pr.reception_soldee_at, pr.reception_solde_motif,
+            po.numero AS bon_commande, po.generated_at AS date_bon_commande,
+            s.nom AS fournisseur,
+            COALESCE(cmd.montant_commande, 0) AS montant_commande,
+            COALESCE(rec.montant_recu, 0) AS montant_recu,
+            rec.date_premiere_reception, rec.date_derniere_reception,
+            COALESCE(rec.nb_receptions, 0) AS nb_receptions
+     FROM purchase_requests pr
+     JOIN entities e ON e.id = pr.entity_id
+     LEFT JOIN business_units bu ON bu.id = pr.business_unit_id
+     LEFT JOIN users u ON u.id = pr.requester_user_id
+     LEFT JOIN purchase_orders po ON po.purchase_request_id = pr.id
+     LEFT JOIN suppliers s ON s.id = po.supplier_id
+     LEFT JOIN LATERAL (
+       SELECT SUM(l.quantite * COALESCE(l.prix_unitaire_final, l.prix_unitaire_estime, 0)) AS montant_commande
+       FROM purchase_request_lines l WHERE l.purchase_request_id = pr.id
+     ) cmd ON true
+     LEFT JOIN LATERAL (
+       SELECT SUM(rl.quantite_recue * COALESCE(l.prix_unitaire_final, l.prix_unitaire_estime, 0)) AS montant_recu,
+              MIN(r.date_reception)::text AS date_premiere_reception,
+              MAX(r.date_reception)::text AS date_derniere_reception,
+              COUNT(DISTINCT r.id) AS nb_receptions
+       FROM purchase_receptions r
+       JOIN purchase_reception_lines rl ON rl.reception_id = r.id
+       JOIN purchase_request_lines l ON l.id = rl.purchase_request_line_id
+       WHERE r.purchase_request_id = pr.id
+     ) rec ON true
+     WHERE pr.status = 'bon_commande_genere' ${entityClause}
+     ORDER BY po.generated_at DESC NULLS LAST, pr.numero`,
+    params
+  );
+}
+
 async function setMontantFinal(id, montant, devise, x = DB) {
   return x.one('UPDATE purchase_requests SET montant_final = $1, devise = $2, updated_at = now() WHERE id = $3 RETURNING *', [montant, devise, id]);
 }
@@ -622,7 +666,7 @@ async function reopenReception(prId, x = DB) {
 module.exports = {
   createReception, createReceptionLine, getReceivedByLine, getReceptions, getReception, deleteReception, setReceptionStatut,
   soldeReception, reopenReception,
-  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows,
+  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows, chargesTrackingRows,
   addLine, getLines, getLine, updateLine, deleteLine, setLinesFournisseurRetenu, setLinesPrixUnitaireFinal,
   createQuoteRequest, addQuoteRequestSupplier, getQuoteRequest, getQuoteRequestSuppliers,
   getQuoteRequestSupplier, markQuoteRequestSupplierSent, getQuoteRequestsForPR,

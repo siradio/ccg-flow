@@ -10,6 +10,7 @@ import ListPage from './pages/PurchaseRequests/ListPage';
 import CreatePage from './pages/PurchaseRequests/CreatePage';
 import DetailPage from './pages/PurchaseRequests/DetailPage';
 import PurchaseReportPage from './pages/PurchaseRequests/ReportPage';
+import ChargesTrackingPage from './pages/PurchaseRequests/ChargesTrackingPage';
 import FeeTypesPage from './pages/PurchaseRequests/FeeTypesPage';
 import ReceptionMotifsPage from './pages/PurchaseRequests/ReceptionMotifsPage';
 import ReferentialsIndex from './pages/Referentials/ReferentialsIndex';
@@ -153,6 +154,7 @@ export default function App() {
         <Route path="purchase-requests" element={<RequireModule subModule="achats"><ListPage /></RequireModule>} />
         <Route path="purchase-requests/new" element={<RequireModule subModule="achats"><CreatePage /></RequireModule>} />
         <Route path="purchase-requests/rapport" element={<RequireModule subModule="achats"><PurchaseReportPage /></RequireModule>} />
+        <Route path="purchase-requests/suivi-charges" element={<RequireModule subModule="achats"><ChargesTrackingPage /></RequireModule>} />
         <Route path="purchase-requests/frais" element={<RequireModule subModule="achats"><FeeTypesPage /></RequireModule>} />
         <Route path="purchase-requests/motifs-reception" element={<RequireModule subModule="achats"><ReceptionMotifsPage /></RequireModule>} />
         <Route path="purchase-requests/:id" element={<RequireModule subModule="achats"><DetailPage /></RequireModule>} />
