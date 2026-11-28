@@ -251,7 +251,7 @@ export default function DetailPage() {
       )}
 
       {pr.status === 'bon_commande_genere' && (
-        <ReceptionSection pr={pr} isRequester={isRequester} guarded={guarded} />
+        <ReceptionSection pr={pr} user={user} canReceive={isRequester || hasRoleOnEntity(user, 'service_achat', pr.entity_id)} guarded={guarded} confirm={confirm} />
       )}
 
       {['devis_selectionne', 'en_validation', 'bon_commande_genere'].includes(pr.status) && hasRoleOnEntity(user, 'service_achat', pr.entity_id) && (
@@ -982,39 +982,204 @@ function QuotesSection({ pr, guarded, suppliers = [] }) {
   );
 }
 
-// Réception de commande : le demandeur confirme (case + commentaire) que la marchandise a été reçue,
-// une fois le bon de commande généré. Visible par tous ; modifiable par le demandeur de la DA.
-function ReceptionSection({ pr, isRequester, guarded }) {
+// Couleurs par statut de réception (non reçue / partielle / complète / soldée).
+const RECEPTION_STATUT_COLORS = {
+  non_receptionnee: { bg: 'var(--color-hover)', fg: 'var(--color-text-muted)' },
+  partielle: { bg: 'var(--status-amber-bg,#fef3c7)', fg: 'var(--status-amber-fg,#b45309)' },
+  complete: { bg: 'var(--status-green-bg,#dcfce7)', fg: 'var(--status-green-fg,#15803d)' },
+  soldee: { bg: 'var(--status-blue-bg,#dbeafe)', fg: 'var(--status-blue-fg,#1d4ed8)' },
+};
+
+function Recap({ label, value, strong, warn }) {
+  return (
+    <div style={{ minWidth: 120 }}>
+      <div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.03em' }}>{label}</div>
+      <div style={{ fontSize: 16, fontWeight: strong ? 800 : 600, color: warn ? 'var(--status-amber-fg,#b45309)' : undefined }}>{value}</div>
+    </div>
+  );
+}
+
+// Réception partielle : registre de livraisons. On ne modifie jamais le bon de commande ; on trace
+// les quantités réellement reçues par ligne (avec motif d'écart), d'où se déduit le montant à
+// facturer (Σ quantité reçue × prix du BC). Saisie par le demandeur ou le service achat.
+function ReceptionSection({ pr, canReceive, guarded, confirm }) {
   const { t, lang } = useI18n();
-  const [recu, setRecu] = useState(!!pr.receptionnee);
-  const [comment, setComment] = useState(pr.reception_commentaire || '');
+  const { money, step } = useAchatFormat();
+  const rec = pr.reception || { lignes: [], receptions: [], statut: 'non_receptionnee', devise: pr.devise };
+  const [motifs, setMotifs] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [comment, setComment] = useState('');
+  const [qte, setQte] = useState({});
+  const [motif, setMotif] = useState({});
   const [saving, setSaving] = useState(false);
-  const dtfmt = (d) => (d ? new Date(d).toLocaleString(lang === 'en' ? 'en-US' : 'fr-FR') : '');
+  const [solderOpen, setSolderOpen] = useState(false);
+  const [soldeMotif, setSoldeMotif] = useState('');
+  const dtfmt = (d) => (d ? new Date(d).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR') : '');
+
+  useEffect(() => { client.get('/purchase-requests/reception-motifs?actifs=true').then(r => setMotifs(r.data)).catch(() => {}); }, []);
+
+  const c = RECEPTION_STATUT_COLORS[rec.statut] || {};
+  const anyReste = rec.lignes.some(l => l.reste > 0);
 
   async function save() {
+    const lignes = rec.lignes
+      .filter(l => Number(qte[l.line_id]) > 0)
+      .map(l => ({ purchase_request_line_id: l.line_id, quantite_recue: Number(qte[l.line_id]), motif_id: motif[l.line_id] || null }));
+    if (lignes.length === 0) return;
     setSaving(true);
-    await guarded(() => client.post(`/purchase-requests/${pr.id}/reception`, { receptionnee: recu, commentaire: comment }), t('prd.reception.saved'));
+    const ok = await guarded(() => client.post(`/purchase-requests/${pr.id}/receptions`, { date_reception: date, commentaire: comment, lignes }), t('prd.reception.saved'));
     setSaving(false);
+    if (ok) { setOpen(false); setQte({}); setMotif({}); setComment(''); }
+  }
+
+  async function removeReception(id) {
+    if (!(await confirm(t('prd.reception.deleteConfirm'), { danger: true }))) return;
+    await guarded(() => client.delete(`/purchase-requests/${pr.id}/receptions/${id}`), t('prd.reception.deleted'));
+  }
+
+  async function solder() {
+    if (!soldeMotif.trim()) return;
+    const ok = await guarded(() => client.post(`/purchase-requests/${pr.id}/reception/solder`, { motif: soldeMotif.trim() }), t('prd.reception.soldeeToast'));
+    if (ok) { setSolderOpen(false); setSoldeMotif(''); }
+  }
+
+  async function reopen() {
+    if (!(await confirm(t('prd.reception.reopenConfirm')))) return;
+    await guarded(() => client.post(`/purchase-requests/${pr.id}/reception/reopen`), t('prd.reception.reopenedToast'));
   }
 
   return (
     <section className="card">
       <h2>{t('prd.reception.title')}</h2>
-      {pr.receptionnee && (
-        <p className="alert alert-success" style={{ marginTop: 0 }}>
-          {t('prd.reception.confirmed', { date: dtfmt(pr.reception_at) })}{pr.reception_commentaire ? ` — ${pr.reception_commentaire}` : ''}
-        </p>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+        <span className="badge" style={{ background: c.bg, color: c.fg }}>{t('prd.reception.statut.' + rec.statut)}</span>
+        <Recap label={t('prd.reception.montantCommande')} value={`${money(rec.montant_commande)} ${rec.devise}`} />
+        <Recap label={t('prd.reception.montantFacturer')} value={`${money(rec.montant_recu)} ${rec.devise}`} strong />
+        {rec.ecart > 0 && <Recap label={t('prd.reception.ecart')} value={`${money(rec.ecart)} ${rec.devise}`} warn />}
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead><tr>
+            <th>{t('prd.reception.article')}</th>
+            <th style={{ textAlign: 'right' }}>{t('prd.reception.commande')}</th>
+            <th style={{ textAlign: 'right' }}>{t('prd.reception.recu')}</th>
+            <th style={{ textAlign: 'right' }}>{t('prd.reception.reste')}</th>
+            <th style={{ textAlign: 'right' }}>{t('prd.reception.puFacturer')}</th>
+            <th style={{ textAlign: 'right' }}>{t('prd.reception.montantFacturer')}</th>
+          </tr></thead>
+          <tbody>
+            {rec.lignes.map(l => (
+              <tr key={l.line_id}>
+                <td>{l.designation}</td>
+                <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_commandee)} {l.unite}</td>
+                <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_recue)} {l.unite}</td>
+                <td style={{ textAlign: 'right', color: l.reste > 0 ? 'var(--status-amber-fg,#b45309)' : undefined }}>{fmtQty(l.reste)} {l.unite}</td>
+                <td style={{ textAlign: 'right' }}>{money(l.prix_unitaire)}</td>
+                <td style={{ textAlign: 'right' }}>{money(l.montant_recu)}</td>
+              </tr>
+            ))}
+            {rec.lignes.length === 0 && <tr><td colSpan={6} className="empty-row">{t('prd.reception.noLines')}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {rec.statut === 'soldee' && (
+        <div className="alert" style={{ marginTop: 12, background: 'var(--status-blue-bg,#dbeafe)', color: 'var(--status-blue-fg,#1d4ed8)', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>
+            <strong>{t('prd.reception.statut.soldee')}</strong> — {dtfmt(rec.soldee_at)}{rec.soldee_by_nom ? ` · ${rec.soldee_by_nom}` : ''}
+            {rec.solde_motif ? ` — ${rec.solde_motif}` : ''}. {t('prd.reception.soldeeFinal', { montant: `${money(rec.montant_recu)} ${rec.devise}` })}
+          </span>
+          {canReceive && <button className="btn btn-secondary btn-sm" onClick={reopen}>{t('prd.reception.reopen')}</button>}
+        </div>
       )}
-      {isRequester ? (
-        <>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={recu} onChange={e => setRecu(e.target.checked)} /> {t('prd.reception.checkbox')}
-          </label>
-          <textarea placeholder={t('prd.reception.commentPlaceholder')} value={comment} onChange={e => setComment(e.target.value)}
-            style={{ display: 'block', width: '100%', margin: '10px 0' }} />
-          <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? t('common.saving') : t('common.save')}</button>
-        </>
-      ) : (!pr.receptionnee && <p style={{ color: 'var(--color-text-muted)', margin: 0 }}>{t('prd.reception.pending')}</p>)}
+
+      {canReceive && rec.statut !== 'soldee' && anyReste && (
+        <div style={{ marginTop: 12 }}>
+          {!open && !solderOpen && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-primary" onClick={() => setOpen(true)}>{t('prd.reception.add')}</button>
+              <button className="btn btn-secondary" onClick={() => setSolderOpen(true)}>{t('prd.reception.solder')}</button>
+            </div>
+          )}
+          {solderOpen && (
+            <div className="card" style={{ background: 'var(--color-hover)' }}>
+              <label className="field">{t('prd.reception.soldeMotif')}
+                <input value={soldeMotif} onChange={e => setSoldeMotif(e.target.value)} placeholder={t('prd.reception.soldeMotifPlaceholder')} />
+              </label>
+              <p className="muted" style={{ fontSize: 12 }}>{t('prd.reception.soldeHint', { montant: `${money(rec.montant_recu)} ${rec.devise}` })}</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-primary" disabled={!soldeMotif.trim()} onClick={solder}>{t('prd.reception.solderConfirm')}</button>
+                <button className="btn btn-secondary" onClick={() => { setSolderOpen(false); setSoldeMotif(''); }}>{t('common.cancel')}</button>
+              </div>
+            </div>
+          )}
+          {open && (
+            <div className="card" style={{ background: 'var(--color-hover)' }}>
+              <label className="field" style={{ maxWidth: 200 }}>{t('prd.reception.date')}
+                <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+              </label>
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table>
+                  <thead><tr>
+                    <th>{t('prd.reception.article')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('prd.reception.commande')}</th>
+                    <th style={{ width: 140 }}>{t('prd.reception.qteRecue')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('prd.reception.ecart')}</th>
+                    <th style={{ width: 210 }}>{t('prd.reception.motif')}</th>
+                  </tr></thead>
+                  <tbody>
+                    {rec.lignes.filter(l => l.reste > 0).map(l => {
+                      const saisi = Number(qte[l.line_id]) || 0;
+                      const ecartLigne = Number((l.reste - saisi).toFixed(2));
+                      return (
+                      <tr key={l.line_id}>
+                        <td>{l.designation}</td>
+                        <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_commandee)} {l.unite}</td>
+                        <td><input type="number" min="0" max={l.reste} step={step} value={qte[l.line_id] ?? ''} onChange={e => setQte(p => ({ ...p, [l.line_id]: e.target.value }))} style={{ width: 120 }} /></td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: ecartLigne > 0 ? 'var(--status-amber-fg,#b45309)' : 'var(--status-green-fg,#15803d)' }}>{fmtQty(ecartLigne)} {l.unite}</td>
+                        <td>
+                          <select value={motif[l.line_id] || ''} onChange={e => setMotif(p => ({ ...p, [l.line_id]: e.target.value }))}>
+                            <option value="">{t('prd.reception.motifNone')}</option>
+                            {motifs.map(m => <option key={m.id} value={m.id}>{m.libelle}</option>)}
+                          </select>
+                        </td>
+                      </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <textarea placeholder={t('prd.reception.commentPlaceholder')} value={comment} onChange={e => setComment(e.target.value)} style={{ display: 'block', width: '100%', margin: '10px 0' }} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? t('common.saving') : t('prd.reception.record')}</button>
+                <button className="btn btn-secondary" onClick={() => { setOpen(false); setQte({}); setMotif({}); }}>{t('common.cancel')}</button>
+              </div>
+              <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{t('prd.reception.hint')}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {rec.receptions.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <h3 style={{ marginBottom: 6, fontSize: 15 }}>{t('prd.reception.history')}</h3>
+          {rec.receptions.map(r => (
+            <div key={r.id} className="card" style={{ padding: '10px 14px', marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong>{dtfmt(r.date_reception)}</strong>
+                <span className="muted" style={{ fontSize: 12, marginLeft: 'auto' }}>{r.created_by_nom || ''}</span>
+                {canReceive && rec.statut !== 'soldee' && <button className="btn btn-danger btn-sm" onClick={() => removeReception(r.id)}>✕</button>}
+              </div>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 13 }}>
+                {r.lignes.map((x, i) => (<li key={i}>{x.designation} : <strong>{fmtQty(x.quantite_recue)}</strong>{x.motif ? ` — ${x.motif}` : ''}{x.commentaire ? ` (${x.commentaire})` : ''}</li>))}
+              </ul>
+              {r.commentaire && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{r.commentaire}</div>}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

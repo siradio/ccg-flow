@@ -44,6 +44,15 @@ router.get('/export', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Suivi des charges (Lot 3) : bons de commande émis avec montant commandé / réceptionné (à facturer) /
+// écart et statut de réception. Même accès que l'export (valideurs). Filtre de période côté client.
+router.get('/charges-tracking', requireAuth, async (req, res, next) => {
+  try {
+    if (!canExport(req.user)) return res.status(403).json({ error: "Suivi des charges réservé aux membres de la chaîne de validation des achats." });
+    res.json(await service.chargesTracking(req.user));
+  } catch (e) { next(e); }
+});
+
 // ─── Référentiel « Types de frais » (TVA, Freight, Mise à FOB, Transport, Autres…) ─────────────
 // Défini AVANT GET /:id pour ne pas être capté par la route paramétrée. Lecture : tout accès au
 // module achats (gate requireSubModule('achats') au niveau du routeur). Écriture : super_admin ou
@@ -91,6 +100,48 @@ router.delete('/fee-types/:id', canManageFees, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ─── Référentiel « Motifs d'écart de réception » (non conforme, rupture fournisseur, retard…) ───
+// Même règle d'accès que les types de frais : lecture pour tout accès au module achats, écriture
+// pour super_admin ou niveau 'edition' sur le sous-module achats. Défini AVANT GET /:id.
+router.get('/reception-motifs', async (req, res, next) => {
+  try {
+    const activeOnly = req.query.actifs === 'true';
+    res.json(await all(`SELECT id, libelle, ordre, actif FROM pr_reception_motifs ${activeOnly ? 'WHERE actif = true' : ''} ORDER BY ordre, libelle`));
+  } catch (e) { next(e); }
+});
+router.post('/reception-motifs', canManageFees, async (req, res, next) => {
+  try {
+    const libelle = (req.body.libelle || '').trim();
+    if (!libelle) return res.status(400).json({ error: 'Le libellé est obligatoire.' });
+    const ordre = Number.isFinite(Number(req.body.ordre)) ? Number(req.body.ordre) : 0;
+    res.status(201).json(await one('INSERT INTO pr_reception_motifs (libelle, ordre) VALUES ($1,$2) RETURNING id, libelle, ordre, actif', [libelle, ordre]));
+  } catch (e) { next(e); }
+});
+router.put('/reception-motifs/:id', canManageFees, async (req, res, next) => {
+  try {
+    const { libelle, ordre, actif } = req.body || {};
+    const row = await one(
+      `UPDATE pr_reception_motifs SET libelle = COALESCE($2, libelle), ordre = COALESCE($3, ordre),
+         actif = COALESCE($4, actif), updated_at = now() WHERE id = $1 RETURNING id, libelle, ordre, actif`,
+      [Number(req.params.id), libelle !== undefined ? String(libelle).trim() : null,
+       ordre !== undefined ? Number(ordre) : null, actif !== undefined ? !!actif : null]);
+    if (!row) return res.status(404).json({ error: 'Motif introuvable.' });
+    res.json(row);
+  } catch (e) { next(e); }
+});
+router.delete('/reception-motifs/:id', canManageFees, async (req, res, next) => {
+  try {
+    // Si le motif est déjà utilisé dans une réception, on le désactive plutôt que d'échouer.
+    const used = await one('SELECT 1 FROM purchase_reception_lines WHERE motif_id = $1 LIMIT 1', [Number(req.params.id)]);
+    if (used) {
+      await run('UPDATE pr_reception_motifs SET actif = false, updated_at = now() WHERE id = $1', [Number(req.params.id)]);
+      return res.json({ ok: true, deactivated: true });
+    }
+    await run('DELETE FROM pr_reception_motifs WHERE id = $1', [Number(req.params.id)]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const pr = await service.getFullDetailForUser(req.user, Number(req.params.id));
@@ -116,6 +167,27 @@ router.post('/:id/submit', requireAuth, async (req, res, next) => {
 // Réception de commande (demandeur) — au statut « bon de commande généré ».
 router.post('/:id/reception', requireAuth, async (req, res, next) => {
   try { res.json(await service.markReception(req.user, Number(req.params.id), req.body || {})); }
+  catch (e) { next(e); }
+});
+
+// Réception partielle (registre de livraisons) : saisie d'une réception (quantités reçues par ligne
+// + motifs d'écart) et suppression d'une réception erronée. Autorisation gérée dans le service
+// (demandeur de la DA ou service_achat de l'entité).
+router.post('/:id/receptions', requireAuth, async (req, res, next) => {
+  try { res.status(201).json(await service.createReception(req.user, Number(req.params.id), req.body || {})); }
+  catch (e) { next(e); }
+});
+router.delete('/:id/receptions/:receptionId', requireAuth, async (req, res, next) => {
+  try { res.json(await service.deleteReception(req.user, Number(req.params.id), Number(req.params.receptionId))); }
+  catch (e) { next(e); }
+});
+// Clôture (« solder ») d'une réception incomplète + dé-solder (correction).
+router.post('/:id/reception/solder', requireAuth, async (req, res, next) => {
+  try { res.json(await service.soldeReception(req.user, Number(req.params.id), req.body || {})); }
+  catch (e) { next(e); }
+});
+router.post('/:id/reception/reopen', requireAuth, async (req, res, next) => {
+  try { res.json(await service.reopenReception(req.user, Number(req.params.id))); }
   catch (e) { next(e); }
 });
 

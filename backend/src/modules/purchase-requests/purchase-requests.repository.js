@@ -24,10 +24,12 @@ async function getById(id) {
   return one(
     `SELECT pr.*, e.code AS entity_code, e.nom AS entity_nom, bu.nom AS business_unit_nom,
             u.nom AS requester_nom, u.prenom AS requester_prenom,
+            su.nom AS solde_by_nom, su.prenom AS solde_by_prenom,
             cs.code AS current_step_code, cs.nom AS current_step_nom, cs.role_code_requis AS current_step_role
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
+     LEFT JOIN users su ON su.id = pr.reception_soldee_by
      LEFT JOIN business_units bu ON bu.id = pr.business_unit_id
      LEFT JOIN workflow_steps cs ON cs.id = pr.current_step_id
      WHERE pr.id = $1`,
@@ -173,6 +175,50 @@ async function exportRows({ from, to, entityIds }) {
      LEFT JOIN suppliers s ON s.id = po.supplier_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY pr.created_at DESC`,
+    params
+  );
+}
+
+// Suivi des charges (Lot 3) : une ligne par bon de commande émis, avec le montant commandé (lignes de
+// la DA × prix retenu), le montant déjà réceptionné (= à facturer : Σ quantité reçue × prix retenu de
+// la ligne), le statut de réception et les dates de réception (min/max). Le filtre de période se fait
+// côté client sur la date de réception (décision métier), d'où l'absence de filtre de dates ici.
+async function chargesTrackingRows({ entityIds }) {
+  const params = [];
+  let entityClause = '';
+  if (entityIds) { params.push(entityIds); entityClause = `AND pr.entity_id = ANY($${params.length})`; }
+  return all(
+    `SELECT pr.numero, e.code AS entite, bu.nom AS business_unit, pr.objet,
+            TRIM(CONCAT(u.prenom, ' ', u.nom)) AS demandeur, pr.devise,
+            pr.reception_statut, pr.reception_soldee_at, pr.reception_solde_motif,
+            po.numero AS bon_commande, po.generated_at AS date_bon_commande,
+            s.nom AS fournisseur,
+            COALESCE(cmd.montant_commande, 0) AS montant_commande,
+            COALESCE(rec.montant_recu, 0) AS montant_recu,
+            rec.date_premiere_reception, rec.date_derniere_reception,
+            COALESCE(rec.nb_receptions, 0) AS nb_receptions
+     FROM purchase_requests pr
+     JOIN entities e ON e.id = pr.entity_id
+     LEFT JOIN business_units bu ON bu.id = pr.business_unit_id
+     LEFT JOIN users u ON u.id = pr.requester_user_id
+     LEFT JOIN purchase_orders po ON po.purchase_request_id = pr.id
+     LEFT JOIN suppliers s ON s.id = po.supplier_id
+     LEFT JOIN LATERAL (
+       SELECT SUM(l.quantite * COALESCE(l.prix_unitaire_final, l.prix_unitaire_estime, 0)) AS montant_commande
+       FROM purchase_request_lines l WHERE l.purchase_request_id = pr.id
+     ) cmd ON true
+     LEFT JOIN LATERAL (
+       SELECT SUM(rl.quantite_recue * COALESCE(l.prix_unitaire_final, l.prix_unitaire_estime, 0)) AS montant_recu,
+              MIN(r.date_reception)::text AS date_premiere_reception,
+              MAX(r.date_reception)::text AS date_derniere_reception,
+              COUNT(DISTINCT r.id) AS nb_receptions
+       FROM purchase_receptions r
+       JOIN purchase_reception_lines rl ON rl.reception_id = r.id
+       JOIN purchase_request_lines l ON l.id = rl.purchase_request_line_id
+       WHERE r.purchase_request_id = pr.id
+     ) rec ON true
+     WHERE pr.status = 'bon_commande_genere' ${entityClause}
+     ORDER BY po.generated_at DESC NULLS LAST, pr.numero`,
     params
   );
 }
@@ -522,8 +568,105 @@ async function clearPurchaseRequestFees(prId, x = DB) {
   await x.run('UPDATE purchase_requests SET montant_frais = 0, updated_at = now() WHERE id = $1', [prId]);
 }
 
+// ─── Réception partielle (registre de livraisons) ──────────────────────────
+async function createReception(prId, { dateReception, commentaire, createdBy }, x = DB) {
+  return x.one(
+    `INSERT INTO purchase_receptions (purchase_request_id, date_reception, commentaire, created_by)
+     VALUES ($1, COALESCE($2::date, CURRENT_DATE), $3, $4) RETURNING *`,
+    [prId, dateReception || null, commentaire || null, createdBy || null]
+  );
+}
+
+async function createReceptionLine(receptionId, { lineId, quantiteRecue, motifId, motifFige, commentaire }, x = DB) {
+  return x.one(
+    `INSERT INTO purchase_reception_lines (reception_id, purchase_request_line_id, quantite_recue, motif_id, motif_fige, commentaire)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [receptionId, lineId, quantiteRecue, motifId || null, motifFige || null, commentaire || null]
+  );
+}
+
+// Quantité reçue cumulée par ligne de la demande (toutes réceptions confondues).
+async function getReceivedByLine(prId, x = DB) {
+  return x.all(
+    `SELECT rl.purchase_request_line_id AS line_id, SUM(rl.quantite_recue) AS recue
+       FROM purchase_reception_lines rl
+       JOIN purchase_receptions r ON r.id = rl.reception_id
+      WHERE r.purchase_request_id = $1
+      GROUP BY rl.purchase_request_line_id`,
+    [prId]
+  );
+}
+
+// En-têtes de réception + leurs lignes (historique affiché sur la fiche).
+async function getReceptions(prId, x = DB) {
+  const headers = await x.all(
+    `SELECT r.*, u.nom AS created_by_nom, u.prenom AS created_by_prenom
+       FROM purchase_receptions r
+       LEFT JOIN users u ON u.id = r.created_by
+      WHERE r.purchase_request_id = $1
+      ORDER BY r.date_reception, r.id`,
+    [prId]
+  );
+  for (const h of headers) {
+    h.lignes = await x.all(
+      `SELECT rl.*, COALESCE(p.designation, l.description_libre) AS designation
+         FROM purchase_reception_lines rl
+         JOIN purchase_request_lines l ON l.id = rl.purchase_request_line_id
+         LEFT JOIN products p ON p.id = l.product_id
+        WHERE rl.reception_id = $1 ORDER BY rl.id`,
+      [h.id]
+    );
+  }
+  return headers;
+}
+
+async function getReception(id, x = DB) {
+  return x.one('SELECT * FROM purchase_receptions WHERE id = $1', [id]);
+}
+
+async function deleteReception(id, x = DB) {
+  return x.run('DELETE FROM purchase_receptions WHERE id = $1', [id]);
+}
+
+// Statut de réception dérivé + synchronisation du booléen receptionnee (compat KPI migration 076).
+async function setReceptionStatut(prId, { statut, receptionnee, receptionAt }, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_statut = $2, receptionnee = $3,
+            reception_at = COALESCE(reception_at, $4), updated_at = now()
+      WHERE id = $1`,
+    [prId, statut, receptionnee, receptionnee ? (receptionAt || new Date()) : null]
+  );
+}
+
+// Clôture (« solder ») : fige la réception incomplète. Le montant à facturer est naturellement figé
+// puisque plus aucune réception n'est acceptée tant que le statut est 'soldee'. receptionnee=true
+// pour sortir la demande des en-cours côté KPI.
+async function soldeReception(prId, { motif, byUserId }, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_statut = 'soldee', reception_soldee_at = now(), reception_soldee_by = $2,
+            reception_solde_motif = $3, receptionnee = true,
+            reception_at = COALESCE(reception_at, now()), updated_at = now()
+      WHERE id = $1`,
+    [prId, byUserId || null, motif || null]
+  );
+}
+
+// Dé-solder : efface les champs de clôture ; le statut est ensuite recalculé d'après les quantités.
+async function reopenReception(prId, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_soldee_at = NULL, reception_soldee_by = NULL, reception_solde_motif = NULL, updated_at = now()
+      WHERE id = $1`,
+    [prId]
+  );
+}
+
 module.exports = {
-  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows,
+  createReception, createReceptionLine, getReceivedByLine, getReceptions, getReception, deleteReception, setReceptionStatut,
+  soldeReception, reopenReception,
+  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows, chargesTrackingRows,
   addLine, getLines, getLine, updateLine, deleteLine, setLinesFournisseurRetenu, setLinesPrixUnitaireFinal,
   createQuoteRequest, addQuoteRequestSupplier, getQuoteRequest, getQuoteRequestSuppliers,
   getQuoteRequestSupplier, markQuoteRequestSupplierSent, getQuoteRequestsForPR,

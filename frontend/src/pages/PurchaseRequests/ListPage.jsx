@@ -172,6 +172,9 @@ export default function ListPage() {
             <Link to="/purchase-requests/rapport" className="btn btn-secondary">{t('pr.reportBtn')}</Link>
           )}
           {canExport && (
+            <Link to="/purchase-requests/suivi-charges" className="btn btn-secondary">{t('pr.chargesBtn')}</Link>
+          )}
+          {canExport && (
             <button type="button" className="btn btn-secondary" onClick={() => setExportOpen(o => !o)}>{t('pr.export.btn')}</button>
           )}
           {canAddSupplier && (
@@ -179,6 +182,9 @@ export default function ListPage() {
           )}
           {canManageFees && (
             <Link to="/purchase-requests/frais" className="btn btn-secondary">{t('pr.feeTypesBtn')}</Link>
+          )}
+          {canManageFees && (
+            <Link to="/purchase-requests/motifs-reception" className="btn btn-secondary">{t('pr.receptionMotifsBtn')}</Link>
           )}
           <Link to="/purchase-requests/new" className="btn btn-primary">{t('pr.newBtn')}</Link>
         </div>

@@ -1,4 +1,4 @@
-const { one, withTransaction } = require('../../db');
+const { one, all, withTransaction } = require('../../db');
 const repo = require('./purchase-requests.repository');
 const poRepo = require('../purchase-orders/purchase-orders.repository');
 const suppliersService = require('../referentials/suppliers.service');
@@ -50,7 +50,10 @@ async function getFullDetail(id) {
   // Frais reportés sur la demande (copie du devis retenu) : détail + sous-total.
   const feesPr = await repo.getPurchaseRequestFees(id);
   const fees = feesPr.map(f => ({ feeTypeId: f.fee_type_id, libelle: f.libelle, montant: Number(f.montant) }));
-  return { ...pr, lines, quote_requests: quoteRequests, quotes, approvals, purchase_order: purchaseOrder, attachments, fees };
+  // Synthèse de réception (quantités commandée/reçue/reste par ligne, montant à facturer, historique).
+  const [receivedByLine, receptions] = await Promise.all([repo.getReceivedByLine(id), repo.getReceptions(id)]);
+  const reception = buildReceptionSummary(pr, lines, receivedByLine, receptions);
+  return { ...pr, lines, quote_requests: quoteRequests, quotes, approvals, purchase_order: purchaseOrder, attachments, fees, reception };
 }
 
 // À utiliser depuis les routes HTTP : vérifie que l'utilisateur a le droit de voir cette demande
@@ -856,6 +859,183 @@ async function markReception(user, prId, { receptionnee, commentaire }) {
   return getFullDetail(prId);
 }
 
+// ─── Réception partielle (registre de livraisons) ─────────────────────────
+// Qui peut saisir une réception : le demandeur (auteur) OU un service_achat de l'entité (décision
+// métier : saisie = demandeur + service achat). Super_admin inclus.
+function canReceive(user, pr) {
+  return isSuperAdmin(user) || pr.requester_user_id === user.id || hasRoleOnEntity(user, 'service_achat', pr.entity_id);
+}
+
+// Prix unitaire retenu d'une ligne : prix final (devis retenu) sinon estimation, sinon 0.
+function lineUnitPrice(l) {
+  const v = l.prix_unitaire_final != null ? l.prix_unitaire_final : l.prix_unitaire_estime;
+  return Number(v) || 0;
+}
+
+// Synthèse de réception (pur calcul, ne persiste rien) : par ligne commandé/reçu/reste + montants,
+// + historique des réceptions. Le statut affiché = statut persisté (tenu à jour par recompute).
+function buildReceptionSummary(pr, lines, receivedByLine, receptions) {
+  const recuMap = new Map((receivedByLine || []).map(r => [r.line_id, Number(r.recue) || 0]));
+  let montantCommande = 0, montantRecu = 0;
+  const lignes = (lines || []).map(l => {
+    const commandee = Number(l.quantite) || 0;
+    const recue = recuMap.get(l.id) || 0;
+    const pu = lineUnitPrice(l);
+    const mc = commandee * pu, mr = recue * pu;
+    montantCommande += mc; montantRecu += mr;
+    return {
+      line_id: l.id,
+      designation: l.designation || l.description_libre || '',
+      unite: l.unite || '',
+      quantite_commandee: commandee,
+      quantite_recue: recue,
+      reste: Math.max(0, Number((commandee - recue).toFixed(2))),
+      prix_unitaire: pu,
+      montant_commande: Number(mc.toFixed(2)),
+      montant_recu: Number(mr.toFixed(2)),
+    };
+  });
+  return {
+    statut: pr.reception_statut || 'non_receptionnee',
+    soldee_at: pr.reception_soldee_at || null,
+    solde_motif: pr.reception_solde_motif || null,
+    soldee_by_nom: [pr.solde_by_prenom, pr.solde_by_nom].filter(Boolean).join(' ') || null,
+    devise: pr.devise,
+    montant_commande: Number(montantCommande.toFixed(2)),
+    montant_recu: Number(montantRecu.toFixed(2)),
+    ecart: Number((montantCommande - montantRecu).toFixed(2)),
+    lignes,
+    receptions: (receptions || []).map(r => ({
+      id: r.id,
+      date_reception: r.date_reception,
+      commentaire: r.commentaire,
+      created_by_nom: [r.created_by_prenom, r.created_by_nom].filter(Boolean).join(' ') || null,
+      created_at: r.created_at,
+      lignes: (r.lignes || []).map(x => ({
+        line_id: x.purchase_request_line_id,
+        designation: x.designation || '',
+        quantite_recue: Number(x.quantite_recue) || 0,
+        motif_id: x.motif_id,
+        motif: x.motif_fige || null,
+        commentaire: x.commentaire || null,
+      })),
+    })),
+  };
+}
+
+// Recalcule le statut de réception d'une demande d'après les quantités commandées vs reçues cumulées,
+// et synchronise le booléen receptionnee. Ne touche jamais au statut terminal 'soldee' (Lot 2).
+async function recomputeReceptionStatut(prId, x) {
+  const lines = await repo.getLines(prId, x);
+  const received = await repo.getReceivedByLine(prId, x);
+  const recuMap = new Map(received.map(r => [r.line_id, Number(r.recue) || 0]));
+  let totalCommande = 0, totalRecu = 0;
+  for (const l of lines) { totalCommande += Number(l.quantite) || 0; totalRecu += recuMap.get(l.id) || 0; }
+  let statut;
+  if (totalRecu <= 0) statut = 'non_receptionnee';
+  else if (totalRecu + 1e-9 >= totalCommande) statut = 'complete';
+  else statut = 'partielle';
+  await repo.setReceptionStatut(prId, { statut, receptionnee: statut === 'complete' }, x);
+  return statut;
+}
+
+// Enregistre une réception (une livraison) : quantités reçues par ligne + motif d'écart éventuel.
+// N'altère PAS le bon de commande. Le montant à facturer se déduit des quantités reçues cumulées.
+async function createReception(user, prId, { date_reception, commentaire, lignes }) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, "Vous n'êtes pas autorisé à saisir une réception pour cette demande.");
+  if (pr.status !== 'bon_commande_genere') throw httpError(400, "La réception ne peut être saisie qu'une fois le bon de commande généré.");
+  if (pr.reception_statut === 'soldee') throw httpError(400, 'La réception de cette demande a été soldée : plus aucune saisie possible.');
+  if (!Array.isArray(lignes) || lignes.length === 0) throw httpError(400, 'Aucune ligne de réception fournie.');
+
+  const lines = await repo.getLines(prId);
+  const byId = new Map(lines.map(l => [l.id, l]));
+  const received = await repo.getReceivedByLine(prId);
+  const recuMap = new Map(received.map(r => [r.line_id, Number(r.recue) || 0]));
+  const motifs = await all('SELECT id, libelle FROM pr_reception_motifs');
+
+  const toInsert = [];
+  for (const row of lignes) {
+    const lineId = Number(row.purchase_request_line_id);
+    const q = Number(row.quantite_recue);
+    const l = byId.get(lineId);
+    if (!l) throw httpError(400, `Ligne ${lineId} inconnue pour cette demande.`);
+    if (!Number.isFinite(q) || q <= 0) continue; // rien reçu sur cette ligne cette fois → ignorée
+    const dejaRecu = recuMap.get(lineId) || 0;
+    const commandee = Number(l.quantite) || 0;
+    if (dejaRecu + q > commandee + 1e-6) {
+      const nom = l.designation || l.description_libre || `ligne ${lineId}`;
+      throw httpError(400, `Quantité reçue cumulée (${dejaRecu + q}) supérieure à la quantité commandée (${commandee}) pour « ${nom} ».`);
+    }
+    let motifId = null, motifFige = null;
+    if (row.motif_id) {
+      const m = motifs.find(mm => mm.id === Number(row.motif_id));
+      if (m) { motifId = m.id; motifFige = m.libelle; }
+    }
+    toInsert.push({ lineId, quantiteRecue: q, motifId, motifFige, commentaire: (row.commentaire || '').trim() || null });
+  }
+  if (toInsert.length === 0) throw httpError(400, 'Aucune quantité reçue saisie.');
+
+  await withTransaction(async (tx) => {
+    const header = await repo.createReception(prId, { dateReception: date_reception || null, commentaire: (commentaire || '').trim() || null, createdBy: user.id }, tx);
+    for (const it of toInsert) await repo.createReceptionLine(header.id, it, tx);
+    await recomputeReceptionStatut(prId, tx);
+  });
+  await audit.logAction({ tableName: 'purchase_receptions', recordId: prId, purchaseRequestId: prId, action: 'reception_saisie', userId: user.id, details: { lignes: toInsert.length } });
+  // Prévenir le service achat qu'une réception vient d'être saisie (suivi facturation).
+  await notifications.notifyRoleOnEntity(pr.entity_id, 'service_achat', 'Réception enregistrée',
+    `Une réception a été saisie sur la demande ${pr.numero}.`, `/purchase-requests/${prId}`);
+  return getFullDetail(prId);
+}
+
+// Supprime une réception (correction d'une saisie erronée) et recalcule le statut.
+async function deleteReception(user, prId, receptionId) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, 'Non autorisé.');
+  if (pr.reception_statut === 'soldee') throw httpError(400, 'Réception soldée : suppression impossible.');
+  const rec = await repo.getReception(receptionId);
+  if (!rec || rec.purchase_request_id !== prId) throw httpError(404, 'Réception introuvable.');
+  await withTransaction(async (tx) => {
+    await repo.deleteReception(receptionId, tx);
+    await recomputeReceptionStatut(prId, tx);
+  });
+  await audit.logAction({ tableName: 'purchase_receptions', recordId: receptionId, purchaseRequestId: prId, action: 'reception_supprimee', userId: user.id });
+  return getFullDetail(prId);
+}
+
+// Clôture (« solder ») d'une réception incomplète : fige le montant à facturer définitivement
+// quand on sait que le reste n'arrivera pas (ex. rupture fournisseur définitive). Motif obligatoire.
+async function soldeReception(user, prId, { motif }) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, 'Non autorisé à solder la réception.');
+  if (pr.status !== 'bon_commande_genere') throw httpError(400, "La réception ne peut être soldée qu'une fois le bon de commande généré.");
+  if (pr.reception_statut === 'soldee') throw httpError(400, 'La réception est déjà soldée.');
+  if (pr.reception_statut === 'complete') throw httpError(400, 'La réception est déjà complète : rien à solder.');
+  if (!motif || !motif.trim()) throw httpError(400, 'Un motif est obligatoire pour solder la réception.');
+  await repo.soldeReception(prId, { motif: motif.trim(), byUserId: user.id });
+  await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'reception_soldee', userId: user.id, details: { motif: motif.trim() } });
+  await notifications.notifyRoleOnEntity(pr.entity_id, 'service_achat', 'Réception soldée',
+    `La réception de la demande ${pr.numero} a été soldée : ${motif.trim()}`, `/purchase-requests/${prId}`);
+  return getFullDetail(prId);
+}
+
+// Dé-solder : annule la clôture (correction) et recalcule le statut d'après les quantités reçues.
+async function reopenReception(user, prId) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, 'Non autorisé.');
+  if (pr.reception_statut !== 'soldee') throw httpError(400, "La réception n'est pas soldée.");
+  await withTransaction(async (tx) => {
+    await repo.reopenReception(prId, tx);
+    await recomputeReceptionStatut(prId, tx);
+  });
+  await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'reception_desolde', userId: user.id });
+  return getFullDetail(prId);
+}
+
 // ─── Annulation d'une demande d'achat ────────────────────────────────────
 // Statuts « dans le circuit » depuis lesquels l'auteur peut DEMANDER l'annulation (la DA n'est plus
 // un brouillon modifiable, mais pas encore terminale). 'bon_commande_genere' en est exclu : à ce
@@ -962,10 +1142,22 @@ async function exportRows(user, { from, to }) {
   return repo.exportRows({ from, to, entityIds });
 }
 
+// Suivi des charges (Lot 3) : tous les bons de commande émis des entités de l'utilisateur (toutes pour
+// un super_admin), avec montant commandé / réceptionné (à facturer) / écart et statut de réception. Le
+// filtre de période (sur la date de réception) est appliqué côté client. Réservé aux valideurs.
+async function chargesTracking(user) {
+  const entityIds = isSuperAdmin(user)
+    ? null
+    : [...new Set((user.roles || []).map(r => r.entity_id).filter(Boolean))];
+  if (entityIds && entityIds.length === 0) return [];
+  return repo.chargesTrackingRows({ entityIds });
+}
+
 module.exports = {
   getFullDetail, getFullDetailForUser, createDraft, updateDraft, addLine, updateLine, deleteLine, submit,
   quickAddSupplier, createQuoteRequest, sendQuoteRequest, sendQuoteRequestToSupplier, getQuoteRequestSupplierPdf, addQuote, updateQuote, selectQuote,
   markSupplierConsulted, reopenConsultation, updateDevise,
-  validateStep, rejectStep, requestChanges, listForUser, exportRows, markReception,
+  validateStep, rejectStep, requestChanges, listForUser, exportRows, chargesTracking, markReception,
+  createReception, deleteReception, soldeReception, reopenReception,
   cancelDraft, requestCancellation, withdrawCancellation, decideCancellation,
 };
