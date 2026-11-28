@@ -290,6 +290,15 @@ input[type="checkbox"] {
   overflow-x: auto;
 }
 
+/* Tableau à hauteur limitée et défilant (barres verticale + horizontale) : l'en-tête reste figé
+   en haut pendant le défilement vertical, avec un fond plein pour masquer les lignes dessous. */
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+
 /* Colonne d'actions (Éditer/Supprimer) épinglée à droite — sans ça, sur un tableau large (ex.
    Fournisseurs, ~17 colonnes), les boutons ne sont visibles qu'après avoir défilé tout à droite,
    et passent facilement pour "absents" alors qu'ils sont juste hors champ. */
@@ -1181,47 +1190,65 @@ a.kpi-tile:hover {
   padding-bottom: 10px;
 }
 
-.subnav a {
+/* Sous-navigation colorée (TOUS les modules) : chaque onglet porte une couleur d'accent via la
+   variable --tab — soit curée en inline (QHSE, par domaine), soit la palette positionnelle par défaut
+   (plus bas) pour les autres modules (Référentiels, Stock, Commerce, Compta, DSI, Prix, tableau de
+   bord…). Teintes calculées avec color-mix pour rester lisibles en clair comme en sombre ; pastille
+   colorée (::before) avant le libellé. S'applique aux liens .subnav a et aux boutons .subnav-group. */
+.subnav a,
+.subnav-group {
   font-size: 13px;
   text-decoration: none;
-  color: var(--color-text-muted);
+  color: var(--color-text);
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   transition: background-color .12s ease, color .12s ease;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--tab, var(--color-primary)) 13%, transparent);
 }
-
-.subnav a:hover {
+.subnav a::before,
+.subnav-group::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+  background: var(--tab, var(--color-primary));
+  flex: 0 0 auto;
+}
+.subnav a:hover,
+.subnav-group:hover {
+  background: color-mix(in srgb, var(--tab, var(--color-primary)) 22%, transparent);
   color: var(--color-text);
-  background: var(--color-border);
 }
-
-.subnav a.active {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
+.subnav a.active,
+.subnav-group[data-active="true"] {
+  background: color-mix(in srgb, var(--tab, var(--color-primary)) 30%, transparent);
+  color: color-mix(in srgb, var(--tab, var(--color-primary)) 66%, var(--color-text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tab, var(--color-primary)) 42%, transparent);
   font-weight: 600;
 }
 
-/* Boutons « menus » (1er niveau) d'une sous-nav groupée (GroupedSubnav) : même allure que les
-   liens de sous-nav, mais en gras pour marquer le niveau supérieur. */
+/* Boutons « menus » (1er niveau) d'une sous-nav groupée (GroupedSubnav) : en gras + un peu plus larges
+   pour marquer le niveau supérieur. */
 .subnav-group {
-  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   border: none;
-  background: transparent;
-  color: var(--color-text-muted);
   padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  transition: background-color .12s ease, color .12s ease;
 }
-.subnav-group:hover {
-  color: var(--color-text);
-  background: var(--color-border);
-}
-.subnav-group[data-active="true"] {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-}
+
+/* Palette positionnelle par défaut : 8 teintes cyclées selon la position de l'onglet, pour les modules
+   sans couleurs curées en inline. L'inline --tab de QHSE est prioritaire et conserve ses domaines. */
+.subnav a:nth-of-type(8n+1), .subnav-group:nth-of-type(8n+1) { --tab: #6366f1; }
+.subnav a:nth-of-type(8n+2), .subnav-group:nth-of-type(8n+2) { --tab: #0d9488; }
+.subnav a:nth-of-type(8n+3), .subnav-group:nth-of-type(8n+3) { --tab: #f59e0b; }
+.subnav a:nth-of-type(8n+4), .subnav-group:nth-of-type(8n+4) { --tab: #ef4444; }
+.subnav a:nth-of-type(8n+5), .subnav-group:nth-of-type(8n+5) { --tab: #8b5cf6; }
+.subnav a:nth-of-type(8n+6), .subnav-group:nth-of-type(8n+6) { --tab: #0ea5e9; }
+.subnav a:nth-of-type(8n+7), .subnav-group:nth-of-type(8n+7) { --tab: #22c55e; }
+.subnav a:nth-of-type(8n+8), .subnav-group:nth-of-type(8n+8) { --tab: #ec4899; }
 
 /* Second niveau de sous-navigation (ex. Stock -> Stock du Jour -> Saisie/Historique/...) :
    même composant, légèrement plus petit et rapproché du premier niveau pour marquer la hiérarchie. */
