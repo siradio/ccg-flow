@@ -161,6 +161,18 @@ router.post('/:id/reception', requireAuth, async (req, res, next) => {
   catch (e) { next(e); }
 });
 
+// Réception partielle (registre de livraisons) : saisie d'une réception (quantités reçues par ligne
+// + motifs d'écart) et suppression d'une réception erronée. Autorisation gérée dans le service
+// (demandeur de la DA ou service_achat de l'entité).
+router.post('/:id/receptions', requireAuth, async (req, res, next) => {
+  try { res.status(201).json(await service.createReception(req.user, Number(req.params.id), req.body || {})); }
+  catch (e) { next(e); }
+});
+router.delete('/:id/receptions/:receptionId', requireAuth, async (req, res, next) => {
+  try { res.json(await service.deleteReception(req.user, Number(req.params.id), Number(req.params.receptionId))); }
+  catch (e) { next(e); }
+});
+
 router.post('/:id/lines', requireAuth, async (req, res, next) => {
   try {
     const { productId, descriptionLibre, quantite, unite, prixUnitaireEstime } = req.body || {};

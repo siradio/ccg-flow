@@ -522,7 +522,79 @@ async function clearPurchaseRequestFees(prId, x = DB) {
   await x.run('UPDATE purchase_requests SET montant_frais = 0, updated_at = now() WHERE id = $1', [prId]);
 }
 
+// ─── Réception partielle (registre de livraisons) ──────────────────────────
+async function createReception(prId, { dateReception, commentaire, createdBy }, x = DB) {
+  return x.one(
+    `INSERT INTO purchase_receptions (purchase_request_id, date_reception, commentaire, created_by)
+     VALUES ($1, COALESCE($2::date, CURRENT_DATE), $3, $4) RETURNING *`,
+    [prId, dateReception || null, commentaire || null, createdBy || null]
+  );
+}
+
+async function createReceptionLine(receptionId, { lineId, quantiteRecue, motifId, motifFige, commentaire }, x = DB) {
+  return x.one(
+    `INSERT INTO purchase_reception_lines (reception_id, purchase_request_line_id, quantite_recue, motif_id, motif_fige, commentaire)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [receptionId, lineId, quantiteRecue, motifId || null, motifFige || null, commentaire || null]
+  );
+}
+
+// Quantité reçue cumulée par ligne de la demande (toutes réceptions confondues).
+async function getReceivedByLine(prId, x = DB) {
+  return x.all(
+    `SELECT rl.purchase_request_line_id AS line_id, SUM(rl.quantite_recue) AS recue
+       FROM purchase_reception_lines rl
+       JOIN purchase_receptions r ON r.id = rl.reception_id
+      WHERE r.purchase_request_id = $1
+      GROUP BY rl.purchase_request_line_id`,
+    [prId]
+  );
+}
+
+// En-têtes de réception + leurs lignes (historique affiché sur la fiche).
+async function getReceptions(prId, x = DB) {
+  const headers = await x.all(
+    `SELECT r.*, u.nom AS created_by_nom, u.prenom AS created_by_prenom
+       FROM purchase_receptions r
+       LEFT JOIN users u ON u.id = r.created_by
+      WHERE r.purchase_request_id = $1
+      ORDER BY r.date_reception, r.id`,
+    [prId]
+  );
+  for (const h of headers) {
+    h.lignes = await x.all(
+      `SELECT rl.*, COALESCE(p.designation, l.description_libre) AS designation
+         FROM purchase_reception_lines rl
+         JOIN purchase_request_lines l ON l.id = rl.purchase_request_line_id
+         LEFT JOIN products p ON p.id = l.product_id
+        WHERE rl.reception_id = $1 ORDER BY rl.id`,
+      [h.id]
+    );
+  }
+  return headers;
+}
+
+async function getReception(id, x = DB) {
+  return x.one('SELECT * FROM purchase_receptions WHERE id = $1', [id]);
+}
+
+async function deleteReception(id, x = DB) {
+  return x.run('DELETE FROM purchase_receptions WHERE id = $1', [id]);
+}
+
+// Statut de réception dérivé + synchronisation du booléen receptionnee (compat KPI migration 076).
+async function setReceptionStatut(prId, { statut, receptionnee, receptionAt }, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_statut = $2, receptionnee = $3,
+            reception_at = COALESCE(reception_at, $4), updated_at = now()
+      WHERE id = $1`,
+    [prId, statut, receptionnee, receptionnee ? (receptionAt || new Date()) : null]
+  );
+}
+
 module.exports = {
+  createReception, createReceptionLine, getReceivedByLine, getReceptions, getReception, deleteReception, setReceptionStatut,
   createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows,
   addLine, getLines, getLine, updateLine, deleteLine, setLinesFournisseurRetenu, setLinesPrixUnitaireFinal,
   createQuoteRequest, addQuoteRequestSupplier, getQuoteRequest, getQuoteRequestSuppliers,
