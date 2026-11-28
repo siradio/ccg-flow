@@ -180,6 +180,9 @@ export default function ListPage() {
           {canManageFees && (
             <Link to="/purchase-requests/frais" className="btn btn-secondary">{t('pr.feeTypesBtn')}</Link>
           )}
+          {canManageFees && (
+            <Link to="/purchase-requests/motifs-reception" className="btn btn-secondary">{t('pr.receptionMotifsBtn')}</Link>
+          )}
           <Link to="/purchase-requests/new" className="btn btn-primary">{t('pr.newBtn')}</Link>
         </div>
       </div>

@@ -91,6 +91,48 @@ router.delete('/fee-types/:id', canManageFees, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ─── Référentiel « Motifs d'écart de réception » (non conforme, rupture fournisseur, retard…) ───
+// Même règle d'accès que les types de frais : lecture pour tout accès au module achats, écriture
+// pour super_admin ou niveau 'edition' sur le sous-module achats. Défini AVANT GET /:id.
+router.get('/reception-motifs', async (req, res, next) => {
+  try {
+    const activeOnly = req.query.actifs === 'true';
+    res.json(await all(`SELECT id, libelle, ordre, actif FROM pr_reception_motifs ${activeOnly ? 'WHERE actif = true' : ''} ORDER BY ordre, libelle`));
+  } catch (e) { next(e); }
+});
+router.post('/reception-motifs', canManageFees, async (req, res, next) => {
+  try {
+    const libelle = (req.body.libelle || '').trim();
+    if (!libelle) return res.status(400).json({ error: 'Le libellé est obligatoire.' });
+    const ordre = Number.isFinite(Number(req.body.ordre)) ? Number(req.body.ordre) : 0;
+    res.status(201).json(await one('INSERT INTO pr_reception_motifs (libelle, ordre) VALUES ($1,$2) RETURNING id, libelle, ordre, actif', [libelle, ordre]));
+  } catch (e) { next(e); }
+});
+router.put('/reception-motifs/:id', canManageFees, async (req, res, next) => {
+  try {
+    const { libelle, ordre, actif } = req.body || {};
+    const row = await one(
+      `UPDATE pr_reception_motifs SET libelle = COALESCE($2, libelle), ordre = COALESCE($3, ordre),
+         actif = COALESCE($4, actif), updated_at = now() WHERE id = $1 RETURNING id, libelle, ordre, actif`,
+      [Number(req.params.id), libelle !== undefined ? String(libelle).trim() : null,
+       ordre !== undefined ? Number(ordre) : null, actif !== undefined ? !!actif : null]);
+    if (!row) return res.status(404).json({ error: 'Motif introuvable.' });
+    res.json(row);
+  } catch (e) { next(e); }
+});
+router.delete('/reception-motifs/:id', canManageFees, async (req, res, next) => {
+  try {
+    // Si le motif est déjà utilisé dans une réception, on le désactive plutôt que d'échouer.
+    const used = await one('SELECT 1 FROM purchase_reception_lines WHERE motif_id = $1 LIMIT 1', [Number(req.params.id)]);
+    if (used) {
+      await run('UPDATE pr_reception_motifs SET actif = false, updated_at = now() WHERE id = $1', [Number(req.params.id)]);
+      return res.json({ ok: true, deactivated: true });
+    }
+    await run('DELETE FROM pr_reception_motifs WHERE id = $1', [Number(req.params.id)]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const pr = await service.getFullDetailForUser(req.user, Number(req.params.id));
