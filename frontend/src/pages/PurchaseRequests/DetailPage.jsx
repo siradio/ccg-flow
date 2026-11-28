@@ -1084,16 +1084,21 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
                 <table>
                   <thead><tr>
                     <th>{t('prd.reception.article')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('prd.reception.reste')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('prd.reception.commande')}</th>
                     <th style={{ width: 140 }}>{t('prd.reception.qteRecue')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('prd.reception.ecart')}</th>
                     <th style={{ width: 210 }}>{t('prd.reception.motif')}</th>
                   </tr></thead>
                   <tbody>
-                    {rec.lignes.filter(l => l.reste > 0).map(l => (
+                    {rec.lignes.filter(l => l.reste > 0).map(l => {
+                      const saisi = Number(qte[l.line_id]) || 0;
+                      const ecartLigne = Number((l.reste - saisi).toFixed(2));
+                      return (
                       <tr key={l.line_id}>
                         <td>{l.designation}</td>
-                        <td style={{ textAlign: 'right' }}>{fmtQty(l.reste)} {l.unite}</td>
+                        <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_commandee)} {l.unite}</td>
                         <td><input type="number" min="0" max={l.reste} step={step} value={qte[l.line_id] ?? ''} onChange={e => setQte(p => ({ ...p, [l.line_id]: e.target.value }))} style={{ width: 120 }} /></td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: ecartLigne > 0 ? 'var(--status-amber-fg,#b45309)' : 'var(--status-green-fg,#15803d)' }}>{fmtQty(ecartLigne)} {l.unite}</td>
                         <td>
                           <select value={motif[l.line_id] || ''} onChange={e => setMotif(p => ({ ...p, [l.line_id]: e.target.value }))}>
                             <option value="">{t('prd.reception.motifNone')}</option>
@@ -1101,7 +1106,8 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
                           </select>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
