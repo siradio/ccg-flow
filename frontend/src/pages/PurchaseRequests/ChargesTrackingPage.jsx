@@ -5,7 +5,12 @@ import client from '../../api/client';
 import { useAuth, isSuperAdmin } from '../../auth/AuthContext';
 import Loading from '../../components/Loading';
 import { useSort, SortTh } from '../../components/useSort.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import { useAchatFormat } from './useAchatFormat';
+
+const PAGE_SIZE = 20;
+// Conteneur de tableau défilant (barres verticale + horizontale) avec en-tête figé.
+const scrollWrapStyle = { maxHeight: '58vh', overflow: 'auto' };
 
 // Suivi des charges (Achats — Lot 3) : liste des bons de commande émis, répartis en « Engagements en
 // cours » (non réceptionnés / partiels) et « Charges réceptionnées » (complètes / soldées), avec le
@@ -260,7 +265,13 @@ export default function ChargesTrackingPage() {
 function SectionTable({ title, hint, rows, sort, by, money, withDate }) {
   const num0 = (v) => Number(v) || 0;
   const ecart = (r) => num0(r.montant_commande) - num0(r.montant_recu);
-  const colCount = withDate ? 10 : 9;
+  const colCount = withDate ? 11 : 10;
+  const [page, setPage] = useState(1);
+  // Revenir à la 1ʳᵉ page quand les lignes changent (période, filtres, tri).
+  useEffect(() => { setPage(1); }, [rows]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = rows.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
   return (
     <div style={{ marginBottom: 18 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 4 }}>
@@ -269,7 +280,7 @@ function SectionTable({ title, hint, rows, sort, by, money, withDate }) {
       </div>
       <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '0 0 8px' }}>{hint}</p>
       <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
+        <div className="table-wrap table-scroll" style={scrollWrapStyle}>
           <table>
             <thead><tr>
               <SortTh label="N°" colKey="numero" get={r => r.numero} sort={sort} by={by} />
@@ -285,7 +296,7 @@ function SectionTable({ title, hint, rows, sort, by, money, withDate }) {
               <SortTh label="Écart" colKey="ecart" get={r => ecart(r)} sort={sort} by={by} className="num" />
             </tr></thead>
             <tbody>
-              {rows.map((r, i) => {
+              {pageRows.map((r, i) => {
                 const c = STATUT_COLOR[r.reception_statut] || STATUT_COLOR.non_receptionnee;
                 return (
                   <tr key={r.numero + '_' + i}>
@@ -308,6 +319,7 @@ function SectionTable({ title, hint, rows, sort, by, money, withDate }) {
           </table>
         </div>
       </div>
+      <Pagination page={curPage} total={rows.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

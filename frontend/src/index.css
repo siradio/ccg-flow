@@ -290,6 +290,15 @@ input[type="checkbox"] {
   overflow-x: auto;
 }
 
+/* Tableau à hauteur limitée et défilant (barres verticale + horizontale) : l'en-tête reste figé
+   en haut pendant le défilement vertical, avec un fond plein pour masquer les lignes dessous. */
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+
 /* Colonne d'actions (Éditer/Supprimer) épinglée à droite — sans ça, sur un tableau large (ex.
    Fournisseurs, ~17 colonnes), les boutons ne sont visibles qu'après avoir défilé tout à droite,
    et passent facilement pour "absents" alors qu'ils sont juste hors champ. */

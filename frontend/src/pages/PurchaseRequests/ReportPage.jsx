@@ -6,7 +6,12 @@ import { useAuth, isSuperAdmin } from '../../auth/AuthContext';
 import Loading from '../../components/Loading';
 import { StatusBadge, STATUS_LABELS } from './statusLabels.jsx';
 import { useSort, SortTh } from '../../components/useSort.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import { useAchatFormat } from './useAchatFormat';
+
+const PAGE_SIZE = 20;
+// Conteneur de tableau défilant (barres verticale + horizontale) avec en-tête figé.
+const scrollWrapStyle = { maxHeight: '62vh', overflow: 'auto' };
 
 // Rapport détaillé des achats (service Achat) : KPIs + historique, filtrable par période (serveur) et
 // par Business Unit / entité / statut / recherche (client). S'appuie sur l'endpoint d'export existant.
@@ -38,6 +43,7 @@ export default function ReportPage() {
   const [entite, setEntite] = useState('');
   const [statut, setStatut] = useState('');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
 
   function load() {
     setLoading(true);
@@ -79,6 +85,11 @@ export default function ReportPage() {
   }, [filtered]);
 
   const sorted = apply(filtered);
+  // Revenir à la 1ʳᵉ page quand le jeu de données ou le tri change.
+  useEffect(() => { setPage(1); }, [rows, bu, entite, statut, term, sort.key, sort.dir]);
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = sorted.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
 
   if (!canSeeReport(user)) return <Navigate to="/purchase-requests" replace />;
 
@@ -154,7 +165,7 @@ export default function ReportPage() {
 
           {/* Historique détaillé */}
           <div className="card" style={{ padding: 0 }}>
-            <div className="table-wrap">
+            <div className="table-wrap table-scroll" style={scrollWrapStyle}>
               <table>
                 <thead><tr>
                   <SortTh label="N°" colKey="numero" get={r => r.numero} sort={sort} by={by} />
@@ -170,7 +181,7 @@ export default function ReportPage() {
                   <SortTh label="BC" colKey="bc" get={r => r.bon_commande} sort={sort} by={by} />
                 </tr></thead>
                 <tbody>
-                  {sorted.map((r, i) => (
+                  {pageRows.map((r, i) => (
                     <tr key={r.numero + '_' + i}>
                       <td>{r.numero}</td>
                       <td>{dateStr(r.created_at)}</td>
@@ -190,6 +201,7 @@ export default function ReportPage() {
               </table>
             </div>
           </div>
+          <Pagination page={curPage} total={sorted.length} pageSize={PAGE_SIZE} onPage={setPage} />
         </>
       )}
     </div>
