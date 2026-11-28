@@ -32,7 +32,7 @@ export default function QhseSubnav() {
   const { t } = useI18n();
   const tabs = TABS.filter(x => hasSubModuleLevel(user, x.sub));
   return (
-    <nav className="subnav subnav-qhse">
+    <nav className="subnav">
       {tabs.map(x => (
         <NavLink
           key={x.to}
@@ -40,7 +40,6 @@ export default function QhseSubnav() {
           className={({ isActive }) => isActive ? 'active' : undefined}
           style={{ '--tab': x.c }}
         >
-          <span className="subnav-dot" aria-hidden="true" />
           {t(x.key)}
         </NavLink>
       ))}
