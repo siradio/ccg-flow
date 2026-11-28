@@ -1210,6 +1210,34 @@ a.kpi-tile:hover {
   font-weight: 600;
 }
 
+/* Sous-navigation QHSE colorée : chaque onglet porte une couleur de domaine via la variable --tab
+   (posée en inline dans QhseSubnav). Teintes calculées avec color-mix pour rester lisibles en clair
+   comme en sombre ; pastille colorée avant le libellé. N'affecte que la nav .subnav-qhse. */
+.subnav-qhse a {
+  background: color-mix(in srgb, var(--tab, var(--color-primary)) 13%, transparent);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+}
+.subnav-qhse a .subnav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--tab, var(--color-primary));
+  flex: 0 0 auto;
+}
+.subnav-qhse a:hover {
+  background: color-mix(in srgb, var(--tab) 22%, transparent);
+  color: var(--color-text);
+}
+.subnav-qhse a.active {
+  background: color-mix(in srgb, var(--tab) 28%, transparent);
+  color: color-mix(in srgb, var(--tab) 68%, var(--color-text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tab) 42%, transparent);
+  font-weight: 600;
+}
+
 /* Boutons « menus » (1er niveau) d'une sous-nav groupée (GroupedSubnav) : même allure que les
    liens de sous-nav, mais en gras pour marquer le niveau supérieur. */
 .subnav-group {
