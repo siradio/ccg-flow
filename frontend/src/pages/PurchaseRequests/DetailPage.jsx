@@ -1013,6 +1013,8 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
   const [qte, setQte] = useState({});
   const [motif, setMotif] = useState({});
   const [saving, setSaving] = useState(false);
+  const [solderOpen, setSolderOpen] = useState(false);
+  const [soldeMotif, setSoldeMotif] = useState('');
   const dtfmt = (d) => (d ? new Date(d).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR') : '');
 
   useEffect(() => { client.get('/purchase-requests/reception-motifs?actifs=true').then(r => setMotifs(r.data)).catch(() => {}); }, []);
@@ -1034,6 +1036,17 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
   async function removeReception(id) {
     if (!(await confirm(t('prd.reception.deleteConfirm'), { danger: true }))) return;
     await guarded(() => client.delete(`/purchase-requests/${pr.id}/receptions/${id}`), t('prd.reception.deleted'));
+  }
+
+  async function solder() {
+    if (!soldeMotif.trim()) return;
+    const ok = await guarded(() => client.post(`/purchase-requests/${pr.id}/reception/solder`, { motif: soldeMotif.trim() }), t('prd.reception.soldeeToast'));
+    if (ok) { setSolderOpen(false); setSoldeMotif(''); }
+  }
+
+  async function reopen() {
+    if (!(await confirm(t('prd.reception.reopenConfirm')))) return;
+    await guarded(() => client.post(`/purchase-requests/${pr.id}/reception/reopen`), t('prd.reception.reopenedToast'));
   }
 
   return (
@@ -1072,9 +1085,36 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
         </table>
       </div>
 
+      {rec.statut === 'soldee' && (
+        <div className="alert" style={{ marginTop: 12, background: 'var(--status-blue-bg,#dbeafe)', color: 'var(--status-blue-fg,#1d4ed8)', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>
+            <strong>{t('prd.reception.statut.soldee')}</strong> — {dtfmt(rec.soldee_at)}{rec.soldee_by_nom ? ` · ${rec.soldee_by_nom}` : ''}
+            {rec.solde_motif ? ` — ${rec.solde_motif}` : ''}. {t('prd.reception.soldeeFinal', { montant: `${money(rec.montant_recu)} ${rec.devise}` })}
+          </span>
+          {canReceive && <button className="btn btn-secondary btn-sm" onClick={reopen}>{t('prd.reception.reopen')}</button>}
+        </div>
+      )}
+
       {canReceive && rec.statut !== 'soldee' && anyReste && (
         <div style={{ marginTop: 12 }}>
-          {!open && <button className="btn btn-primary" onClick={() => setOpen(true)}>{t('prd.reception.add')}</button>}
+          {!open && !solderOpen && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-primary" onClick={() => setOpen(true)}>{t('prd.reception.add')}</button>
+              <button className="btn btn-secondary" onClick={() => setSolderOpen(true)}>{t('prd.reception.solder')}</button>
+            </div>
+          )}
+          {solderOpen && (
+            <div className="card" style={{ background: 'var(--color-hover)' }}>
+              <label className="field">{t('prd.reception.soldeMotif')}
+                <input value={soldeMotif} onChange={e => setSoldeMotif(e.target.value)} placeholder={t('prd.reception.soldeMotifPlaceholder')} />
+              </label>
+              <p className="muted" style={{ fontSize: 12 }}>{t('prd.reception.soldeHint', { montant: `${money(rec.montant_recu)} ${rec.devise}` })}</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-primary" disabled={!soldeMotif.trim()} onClick={solder}>{t('prd.reception.solderConfirm')}</button>
+                <button className="btn btn-secondary" onClick={() => { setSolderOpen(false); setSoldeMotif(''); }}>{t('common.cancel')}</button>
+              </div>
+            </div>
+          )}
           {open && (
             <div className="card" style={{ background: 'var(--color-hover)' }}>
               <label className="field" style={{ maxWidth: 200 }}>{t('prd.reception.date')}

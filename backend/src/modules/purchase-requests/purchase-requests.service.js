@@ -899,6 +899,7 @@ function buildReceptionSummary(pr, lines, receivedByLine, receptions) {
     statut: pr.reception_statut || 'non_receptionnee',
     soldee_at: pr.reception_soldee_at || null,
     solde_motif: pr.reception_solde_motif || null,
+    soldee_by_nom: [pr.solde_by_prenom, pr.solde_by_nom].filter(Boolean).join(' ') || null,
     devise: pr.devise,
     montant_commande: Number(montantCommande.toFixed(2)),
     montant_recu: Number(montantRecu.toFixed(2)),
@@ -1001,6 +1002,37 @@ async function deleteReception(user, prId, receptionId) {
     await recomputeReceptionStatut(prId, tx);
   });
   await audit.logAction({ tableName: 'purchase_receptions', recordId: receptionId, purchaseRequestId: prId, action: 'reception_supprimee', userId: user.id });
+  return getFullDetail(prId);
+}
+
+// Clôture (« solder ») d'une réception incomplète : fige le montant à facturer définitivement
+// quand on sait que le reste n'arrivera pas (ex. rupture fournisseur définitive). Motif obligatoire.
+async function soldeReception(user, prId, { motif }) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, 'Non autorisé à solder la réception.');
+  if (pr.status !== 'bon_commande_genere') throw httpError(400, "La réception ne peut être soldée qu'une fois le bon de commande généré.");
+  if (pr.reception_statut === 'soldee') throw httpError(400, 'La réception est déjà soldée.');
+  if (pr.reception_statut === 'complete') throw httpError(400, 'La réception est déjà complète : rien à solder.');
+  if (!motif || !motif.trim()) throw httpError(400, 'Un motif est obligatoire pour solder la réception.');
+  await repo.soldeReception(prId, { motif: motif.trim(), byUserId: user.id });
+  await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'reception_soldee', userId: user.id, details: { motif: motif.trim() } });
+  await notifications.notifyRoleOnEntity(pr.entity_id, 'service_achat', 'Réception soldée',
+    `La réception de la demande ${pr.numero} a été soldée : ${motif.trim()}`, `/purchase-requests/${prId}`);
+  return getFullDetail(prId);
+}
+
+// Dé-solder : annule la clôture (correction) et recalcule le statut d'après les quantités reçues.
+async function reopenReception(user, prId) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  if (!canReceive(user, pr)) throw httpError(403, 'Non autorisé.');
+  if (pr.reception_statut !== 'soldee') throw httpError(400, "La réception n'est pas soldée.");
+  await withTransaction(async (tx) => {
+    await repo.reopenReception(prId, tx);
+    await recomputeReceptionStatut(prId, tx);
+  });
+  await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'reception_desolde', userId: user.id });
   return getFullDetail(prId);
 }
 
@@ -1115,6 +1147,6 @@ module.exports = {
   quickAddSupplier, createQuoteRequest, sendQuoteRequest, sendQuoteRequestToSupplier, getQuoteRequestSupplierPdf, addQuote, updateQuote, selectQuote,
   markSupplierConsulted, reopenConsultation, updateDevise,
   validateStep, rejectStep, requestChanges, listForUser, exportRows, markReception,
-  createReception, deleteReception,
+  createReception, deleteReception, soldeReception, reopenReception,
   cancelDraft, requestCancellation, withdrawCancellation, decideCancellation,
 };

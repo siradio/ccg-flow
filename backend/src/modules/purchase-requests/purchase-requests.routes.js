@@ -172,6 +172,15 @@ router.delete('/:id/receptions/:receptionId', requireAuth, async (req, res, next
   try { res.json(await service.deleteReception(req.user, Number(req.params.id), Number(req.params.receptionId))); }
   catch (e) { next(e); }
 });
+// Clôture (« solder ») d'une réception incomplète + dé-solder (correction).
+router.post('/:id/reception/solder', requireAuth, async (req, res, next) => {
+  try { res.json(await service.soldeReception(req.user, Number(req.params.id), req.body || {})); }
+  catch (e) { next(e); }
+});
+router.post('/:id/reception/reopen', requireAuth, async (req, res, next) => {
+  try { res.json(await service.reopenReception(req.user, Number(req.params.id))); }
+  catch (e) { next(e); }
+});
 
 router.post('/:id/lines', requireAuth, async (req, res, next) => {
   try {

@@ -24,10 +24,12 @@ async function getById(id) {
   return one(
     `SELECT pr.*, e.code AS entity_code, e.nom AS entity_nom, bu.nom AS business_unit_nom,
             u.nom AS requester_nom, u.prenom AS requester_prenom,
+            su.nom AS solde_by_nom, su.prenom AS solde_by_prenom,
             cs.code AS current_step_code, cs.nom AS current_step_nom, cs.role_code_requis AS current_step_role
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
+     LEFT JOIN users su ON su.id = pr.reception_soldee_by
      LEFT JOIN business_units bu ON bu.id = pr.business_unit_id
      LEFT JOIN workflow_steps cs ON cs.id = pr.current_step_id
      WHERE pr.id = $1`,
@@ -593,8 +595,33 @@ async function setReceptionStatut(prId, { statut, receptionnee, receptionAt }, x
   );
 }
 
+// Clôture (« solder ») : fige la réception incomplète. Le montant à facturer est naturellement figé
+// puisque plus aucune réception n'est acceptée tant que le statut est 'soldee'. receptionnee=true
+// pour sortir la demande des en-cours côté KPI.
+async function soldeReception(prId, { motif, byUserId }, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_statut = 'soldee', reception_soldee_at = now(), reception_soldee_by = $2,
+            reception_solde_motif = $3, receptionnee = true,
+            reception_at = COALESCE(reception_at, now()), updated_at = now()
+      WHERE id = $1`,
+    [prId, byUserId || null, motif || null]
+  );
+}
+
+// Dé-solder : efface les champs de clôture ; le statut est ensuite recalculé d'après les quantités.
+async function reopenReception(prId, x = DB) {
+  return x.run(
+    `UPDATE purchase_requests
+        SET reception_soldee_at = NULL, reception_soldee_by = NULL, reception_solde_motif = NULL, updated_at = now()
+      WHERE id = $1`,
+    [prId]
+  );
+}
+
 module.exports = {
   createReception, createReceptionLine, getReceivedByLine, getReceptions, getReception, deleteReception, setReceptionStatut,
+  soldeReception, reopenReception,
   createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows,
   addLine, getLines, getLine, updateLine, deleteLine, setLinesFournisseurRetenu, setLinesPrixUnitaireFinal,
   createQuoteRequest, addQuoteRequestSupplier, getQuoteRequest, getQuoteRequestSuppliers,
