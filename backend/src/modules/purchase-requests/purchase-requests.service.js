@@ -16,6 +16,17 @@ const settings = require('../settings/settings.service');
 
 const MODULE_CODE = 'demande_achat';
 
+// Niveaux de priorité d'une demande d'achat (du moins au plus urgent).
+const PRIORITES = ['basse', 'normale', 'haute', 'critique'];
+const normPriorite = (p) => (PRIORITES.includes(p) ? p : null);
+// Peuvent reclasser la priorité effective : le service achat ou le contrôle de gestion de l'entité,
+// ou un super_admin (gouvernance « proposé par le demandeur → ajustable par les achats »).
+function canReclassPriorite(user, entityId) {
+  return isSuperAdmin(user)
+    || hasRoleOnEntity(user, 'service_achat', entityId)
+    || hasRoleOnEntity(user, 'controle_gestion', entityId);
+}
+
 async function assertRole(user, roleCode, entityId, actionLabel) {
   if (!hasRoleOnEntity(user, roleCode, entityId)) {
     throw httpError(403, `Rôle "${roleCode}" requis sur cette entité pour ${actionLabel}.`);
@@ -67,11 +78,12 @@ async function getFullDetailForUser(user, id) {
   return getFullDetail(id);
 }
 
-async function createDraft(user, { entityId, siteId, objet, justification, devise, businessUnitId }) {
+async function createDraft(user, { entityId, siteId, objet, justification, devise, businessUnitId, priorite, dateBesoin }) {
   if (!hasAnyRoleOnEntity(user, entityId)) {
     throw httpError(403, "Vous n'avez aucun rôle sur cette entité.");
   }
   if (!objet) throw httpError(400, 'objet requis.');
+  const prio = normPriorite(priorite) || 'normale';
 
   const template = await workflowEngine.getTemplate(MODULE_CODE);
   if (!template) throw httpError(500, 'Workflow "demande_achat" non configuré.');
@@ -84,6 +96,7 @@ async function createDraft(user, { entityId, siteId, objet, justification, devis
 
   let pr = await repo.createDraft({
     entityId, workflowTemplateId: template.id, requesterId: user.id, siteId, objet, justification, devise, businessUnitId: buId,
+    priorite: prio, dateBesoin: dateBesoin || null,
   });
   pr = await repo.setNumero(pr.id, numbering.formatRequestNumber(code, pr.id));
   await audit.logAction({ tableName: 'purchase_requests', recordId: pr.id, purchaseRequestId: pr.id, action: 'create', userId: user.id });
@@ -99,7 +112,7 @@ async function entityCode(entityId) {
 // Indispensable lorsqu'une DA est renvoyée pour complément (« demande_complement » → brouillon) :
 // l'auteur doit pouvoir corriger l'objet/la justification, pas seulement les lignes. L'entité et le
 // numéro ne changent jamais (le numéro encode déjà l'entité et le circuit est déjà rattaché).
-async function updateDraft(user, prId, { objet, justification, businessUnitId }) {
+async function updateDraft(user, prId, { objet, justification, businessUnitId, priorite, dateBesoin }) {
   const pr = await repo.getById(prId);
   if (!pr) throw httpError(404, 'Demande introuvable.');
   assertOwnerAndStatus(pr, user, 'brouillon');
@@ -107,8 +120,34 @@ async function updateDraft(user, prId, { objet, justification, businessUnitId })
   // La BU n'a de sens que pour SOGUIPAL (comme à la création) ; ailleurs on la force à NULL.
   const code = await entityCode(pr.entity_id);
   const buId = code === 'SOGUIPAL' && businessUnitId ? Number(businessUnitId) : null;
-  await repo.updateDraftHeader(prId, { objet: objet.trim(), justification: justification ?? null, businessUnitId: buId });
+  // priorite === undefined → inchangée (COALESCE côté repo) ; sinon on valide le niveau fourni.
+  const prio = priorite === undefined ? null : (normPriorite(priorite) || 'normale');
+  await repo.updateDraftHeader(prId, { objet: objet.trim(), justification: justification ?? null, businessUnitId: buId, priorite: prio, dateBesoin: dateBesoin ?? null });
   await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'update', userId: user.id, details: { objet: objet.trim() } });
+  return getFullDetail(prId);
+}
+
+// Reclassement de la priorité effective par les achats / le contrôle de gestion (gouvernance :
+// le demandeur propose, les achats ajustent). La priorité proposée (priorite_demandee) reste figée.
+// Possible tant que la demande n'est pas terminée (une demande déjà en bon de commande / refusée /
+// annulée n'a plus à être priorisée pour traitement).
+async function reclassPriorite(user, prId, priorite) {
+  const pr = await repo.getById(prId);
+  if (!pr) throw httpError(404, 'Demande introuvable.');
+  const prio = normPriorite(priorite);
+  if (!prio) throw httpError(400, 'Niveau de priorité invalide.');
+  if (!canReclassPriorite(user, pr.entity_id)) {
+    throw httpError(403, "Seuls le service achat ou le contrôle de gestion peuvent reclasser la priorité.");
+  }
+  if (['bon_commande_genere', 'rejetee', 'annulee'].includes(pr.status)) {
+    throw httpError(400, "La priorité n'est plus modifiable sur une demande clôturée.");
+  }
+  if (prio === pr.priorite) return getFullDetail(prId);
+  await repo.setPriorite(prId, prio, user.id);
+  await audit.logAction({
+    tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'reclassement_priorite',
+    userId: user.id, details: { de: pr.priorite, vers: prio, proposee: pr.priorite_demandee || null },
+  });
   return getFullDetail(prId);
 }
 
@@ -1154,7 +1193,7 @@ async function chargesTracking(user) {
 }
 
 module.exports = {
-  getFullDetail, getFullDetailForUser, createDraft, updateDraft, addLine, updateLine, deleteLine, submit,
+  getFullDetail, getFullDetailForUser, createDraft, updateDraft, reclassPriorite, addLine, updateLine, deleteLine, submit,
   quickAddSupplier, createQuoteRequest, sendQuoteRequest, sendQuoteRequestToSupplier, getQuoteRequestSupplierPdf, addQuote, updateQuote, selectQuote,
   markSupplierConsulted, reopenConsultation, updateDevise,
   validateStep, rejectStep, requestChanges, listForUser, exportRows, chargesTracking, markReception,

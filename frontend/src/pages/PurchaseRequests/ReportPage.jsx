@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import client from '../../api/client';
 import { useAuth, isSuperAdmin } from '../../auth/AuthContext';
 import Loading from '../../components/Loading';
-import { StatusBadge, STATUS_LABELS } from './statusLabels.jsx';
+import { StatusBadge, STATUS_LABELS, PriorityBadge, PRIORITY_RANK } from './statusLabels.jsx';
 import { useSort, SortTh } from '../../components/useSort.jsx';
 import Pagination from '../../components/Pagination.jsx';
 import { useAchatFormat } from './useAchatFormat';
@@ -25,6 +25,9 @@ function currentMonthRange() {
   return { from: `${y}-${pad2(m + 1)}-01`, to: `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}` };
 }
 const dateStr = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '—');
+// date_besoin = texte 'YYYY-MM-DD' (cast serveur) → JJ/MM/AAAA, sans décalage de fuseau.
+const besoinStr = (r) => (r.date_besoin ? String(r.date_besoin).slice(0, 10).split('-').reverse().join('/') : '—');
+const PRIORITY_FR = { basse: 'Basse', normale: 'Normale', haute: 'Haute', critique: 'Critique' };
 // Montant « articles » d'une ligne : le montant final (devis retenu) sinon le montant du bon de
 // commande. Frais = sous-total des frais annexes ; total = articles + frais (coût complet).
 const rowMontant = (r) => (r.montant_final != null ? Number(r.montant_final) : (r.montant_bon_commande != null ? Number(r.montant_bon_commande) : null));
@@ -97,6 +100,8 @@ export default function ReportPage() {
     const data = sorted.map(r => ({
       'N°': r.numero, 'Date création': dateStr(r.created_at), 'Entité': r.entite, 'Business Unit': r.business_unit || '',
       'Objet': r.objet || '', 'Demandeur': r.demandeur || '', 'Fournisseur retenu': r.fournisseur || '',
+      'Priorité': PRIORITY_FR[r.priorite] || r.priorite || '',
+      'Date de besoin': r.date_besoin ? besoinStr(r) : '',
       'Statut': STATUS_LABELS[r.statut] || r.statut,
       'Articles': rowMontant(r) != null ? rowMontant(r) : '',
       'Frais': rowMontant(r) != null ? rowFrais(r) : '',
@@ -105,7 +110,7 @@ export default function ReportPage() {
       'Bon de commande': r.bon_commande || '', 'Date BC': dateStr(r.date_bon_commande), 'Réceptionnée': r.receptionnee ? 'Oui' : '',
     }));
     const ws = XLSX.utils.json_to_sheet(data);
-    ws['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 30 }, { wch: 22 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 18 }, { wch: 12 }, { wch: 12 }];
+    ws['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 30 }, { wch: 22 }, { wch: 24 }, { wch: 12 }, { wch: 14 }, { wch: 22 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 18 }, { wch: 12 }, { wch: 12 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Rapport achats');
     XLSX.writeFile(wb, `Rapport_achats_${[from, to].filter(Boolean).join('_') || 'tout'}.xlsx`);
@@ -174,6 +179,8 @@ export default function ReportPage() {
                   <SortTh label="BU" colKey="bu" get={r => r.business_unit} sort={sort} by={by} />
                   <SortTh label="Objet" colKey="objet" get={r => r.objet} sort={sort} by={by} />
                   <SortTh label="Fournisseur" colKey="fournisseur" get={r => r.fournisseur} sort={sort} by={by} />
+                  <SortTh label="Priorité" colKey="priorite" get={r => PRIORITY_RANK[r.priorite] || 0} sort={sort} by={by} />
+                  <SortTh label="Échéance" colKey="besoin" get={r => (r.date_besoin ? String(r.date_besoin).slice(0, 10) : null)} sort={sort} by={by} />
                   <SortTh label="Statut" colKey="statut" get={r => r.statut} sort={sort} by={by} />
                   <SortTh label="Articles" colKey="montant" get={r => rowMontant(r) ?? -1} sort={sort} by={by} className="num" />
                   <SortTh label="Frais" colKey="frais" get={r => rowFrais(r)} sort={sort} by={by} className="num" />
@@ -189,6 +196,8 @@ export default function ReportPage() {
                       <td>{r.business_unit || '—'}</td>
                       <td>{r.objet}</td>
                       <td>{r.fournisseur || '—'}</td>
+                      <td><PriorityBadge priorite={r.priorite} /></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{besoinStr(r)}</td>
                       <td><StatusBadge status={r.statut} /></td>
                       <td className="num" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{rowMontant(r) != null ? `${money(rowMontant(r))} ${r.devise || ''}` : '—'}</td>
                       <td className="num" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{rowMontant(r) != null && rowFrais(r) > 0 ? `${money(rowFrais(r))} ${r.devise || ''}` : '—'}</td>
@@ -196,7 +205,7 @@ export default function ReportPage() {
                       <td>{r.bon_commande || '—'}</td>
                     </tr>
                   ))}
-                  {sorted.length === 0 && <tr><td className="empty-row" colSpan={11}>Aucune demande sur la période / les filtres.</td></tr>}
+                  {sorted.length === 0 && <tr><td className="empty-row" colSpan={13}>Aucune demande sur la période / les filtres.</td></tr>}
                 </tbody>
               </table>
             </div>

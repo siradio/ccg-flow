@@ -6,13 +6,23 @@ const { all, one, run } = require('../../db');
 // sur les appelants existants.
 const DB = { all, one, run };
 
-async function createDraft({ entityId, workflowTemplateId, requesterId, siteId, objet, justification, devise, businessUnitId }) {
+// Tri « file d'attente achats » commun à toutes les listes de demandes : priorité décroissante
+// (critique → haute → normale → basse), puis échéance la plus proche d'abord, puis la plus récente.
+// Objectif métier : le service achat voit spontanément les demandes les plus urgentes en tête.
+const ORDER_BY_PRIORITE =
+  `ORDER BY (CASE pr.priorite WHEN 'critique' THEN 4 WHEN 'haute' THEN 3 WHEN 'normale' THEN 2 ELSE 1 END) DESC,
+            pr.date_besoin ASC NULLS LAST, pr.created_at DESC`;
+
+async function createDraft({ entityId, workflowTemplateId, requesterId, siteId, objet, justification, devise, businessUnitId, priorite, dateBesoin }) {
+  // priorite_demandee = priorité proposée par le demandeur (trace figée) ; priorite = valeur
+  // effective (identique à la création, ajustable ensuite par les achats). Défaut 'normale'.
+  const prio = priorite || 'normale';
   return one(
     `INSERT INTO purchase_requests
-       (numero, entity_id, business_unit_id, workflow_template_id, requester_user_id, site_id, objet, justification, devise, status)
-     VALUES ('PENDING', $1,$2,$3,$4,$5,$6,$7,$8,'brouillon')
+       (numero, entity_id, business_unit_id, workflow_template_id, requester_user_id, site_id, objet, justification, devise, status, priorite, priorite_demandee, date_besoin)
+     VALUES ('PENDING', $1,$2,$3,$4,$5,$6,$7,$8,'brouillon',$9,$9,$10)
      RETURNING *`,
-    [entityId, businessUnitId || null, workflowTemplateId, requesterId, siteId || null, objet, justification || null, devise || 'GNF']
+    [entityId, businessUnitId || null, workflowTemplateId, requesterId, siteId || null, objet, justification || null, devise || 'GNF', prio, dateBesoin || null]
   );
 }
 
@@ -22,13 +32,15 @@ async function setNumero(id, numero) {
 
 async function getById(id) {
   return one(
-    `SELECT pr.*, e.code AS entity_code, e.nom AS entity_nom, bu.nom AS business_unit_nom,
+    `SELECT pr.*, pr.date_besoin::text AS date_besoin, e.code AS entity_code, e.nom AS entity_nom, bu.nom AS business_unit_nom,
             u.nom AS requester_nom, u.prenom AS requester_prenom,
             su.nom AS solde_by_nom, su.prenom AS solde_by_prenom,
+            aj.nom AS priorite_ajustee_nom, aj.prenom AS priorite_ajustee_prenom,
             cs.code AS current_step_code, cs.nom AS current_step_nom, cs.role_code_requis AS current_step_role
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
+     LEFT JOIN users aj ON aj.id = pr.priorite_ajustee_par
      LEFT JOIN users su ON su.id = pr.reception_soldee_by
      LEFT JOIN business_units bu ON bu.id = pr.business_unit_id
      LEFT JOIN workflow_steps cs ON cs.id = pr.current_step_id
@@ -53,13 +65,13 @@ async function list({ entityId, status, requesterId }, { page = 1, pageSize = 20
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await all(
-    `SELECT pr.*, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
+    `SELECT pr.*, pr.date_besoin::text AS date_besoin, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
             COUNT(*) OVER() AS total_count
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
      ${where}
-     ORDER BY pr.created_at DESC
+     ${ORDER_BY_PRIORITE}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
@@ -89,14 +101,14 @@ async function listPendingAction(roleEntityPairs, { page = 1, pageSize = 20 } = 
   }
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await all(
-    `SELECT pr.*, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
+    `SELECT pr.*, pr.date_besoin::text AS date_besoin, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
             COUNT(*) OVER() AS total_count
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
      LEFT JOIN workflow_steps ws ON ws.id = pr.current_step_id
      WHERE ${clauses.join(' OR ')}
-     ORDER BY pr.created_at DESC
+     ${ORDER_BY_PRIORITE}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
@@ -117,13 +129,13 @@ async function listVisibleTo({ status, requesterId, entityIds }, { page = 1, pag
   if (status) { params.push(status); clauses.push(`pr.status = $${params.length}`); }
   params.push(pageSize, (page - 1) * pageSize);
   const rows = await all(
-    `SELECT pr.*, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
+    `SELECT pr.*, pr.date_besoin::text AS date_besoin, e.code AS entity_code, u.nom AS requester_nom, u.prenom AS requester_prenom,
             COUNT(*) OVER() AS total_count
      FROM purchase_requests pr
      JOIN entities e ON e.id = pr.entity_id
      JOIN users u ON u.id = pr.requester_user_id
      WHERE ${clauses.join(' AND ')}
-     ORDER BY pr.created_at DESC
+     ${ORDER_BY_PRIORITE}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
@@ -139,12 +151,28 @@ async function updateStatusAndStep(id, status, currentStepId, x = DB) {
 
 // Modifie l'en-tête d'une demande en brouillon (objet, justification, BU). L'entité et le numéro ne
 // changent jamais (le numéro encode déjà l'entité). Le gating de statut/propriétaire est fait en amont.
-async function updateDraftHeader(id, { objet, justification, businessUnitId }) {
+async function updateDraftHeader(id, { objet, justification, businessUnitId, priorite, dateBesoin }) {
+  // En brouillon, le demandeur peut aussi revoir la priorité qu'il PROPOSE (priorite + priorite_demandee
+  // suivent) et la date de besoin. Priorité : COALESCE pour ne pas l'écraser si non fournie ; date de
+  // besoin : $6 autoritatif (NULL = le demandeur a retiré l'échéance).
   return one(
     `UPDATE purchase_requests
-        SET objet = $2, justification = $3, business_unit_id = $4, updated_at = now()
+        SET objet = $2, justification = $3, business_unit_id = $4,
+            priorite = COALESCE($5, priorite), priorite_demandee = COALESCE($5, priorite_demandee),
+            date_besoin = $6, updated_at = now()
       WHERE id = $1 RETURNING *`,
-    [id, objet, justification || null, businessUnitId || null]
+    [id, objet, justification || null, businessUnitId || null, priorite || null, dateBesoin || null]
+  );
+}
+
+// Reclassement de la priorité EFFECTIVE par les achats / le contrôle de gestion (la priorité proposée
+// par le demandeur, priorite_demandee, reste intacte). Trace qui + quand.
+async function setPriorite(id, priorite, userId) {
+  return one(
+    `UPDATE purchase_requests
+        SET priorite = $2, priorite_ajustee_par = $3, priorite_ajustee_at = now(), updated_at = now()
+      WHERE id = $1 RETURNING *`,
+    [id, priorite, userId || null]
   );
 }
 
@@ -159,6 +187,7 @@ async function exportRows({ from, to, entityIds }) {
   return all(
     `SELECT pr.numero, e.code AS entite, bu.nom AS business_unit, pr.objet, pr.justification,
             TRIM(CONCAT(u.prenom, ' ', u.nom)) AS demandeur, pr.status AS statut, pr.devise,
+            pr.priorite, pr.date_besoin::text AS date_besoin,
             pr.montant_final, pr.montant_frais,
             (COALESCE(pr.montant_final,0) + COALESCE(pr.montant_frais,0)) AS montant_total_general,
             pr.created_at, pr.updated_at, pr.receptionnee,
@@ -666,7 +695,7 @@ async function reopenReception(prId, x = DB) {
 module.exports = {
   createReception, createReceptionLine, getReceivedByLine, getReceptions, getReception, deleteReception, setReceptionStatut,
   soldeReception, reopenReception,
-  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setMontantFinal, exportRows, chargesTrackingRows,
+  createDraft, setNumero, getById, list, listVisibleTo, listPendingAction, updateStatusAndStep, updateDraftHeader, setPriorite, setMontantFinal, exportRows, chargesTrackingRows,
   addLine, getLines, getLine, updateLine, deleteLine, setLinesFournisseurRetenu, setLinesPrixUnitaireFinal,
   createQuoteRequest, addQuoteRequestSupplier, getQuoteRequest, getQuoteRequestSuppliers,
   getQuoteRequestSupplier, markQuoteRequestSupplierSent, getQuoteRequestsForPR,

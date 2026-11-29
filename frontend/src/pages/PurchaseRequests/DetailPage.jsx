@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import client from '../../api/client';
 import { useAuth, hasRoleOnEntity, isSuperAdmin } from '../../auth/AuthContext';
 import WorkflowTimeline from '../../components/WorkflowTimeline';
-import { StatusBadge } from './statusLabels.jsx';
+import { StatusBadge, PriorityBadge, PRIORITY_ORDER } from './statusLabels.jsx';
 import { SUPPLIER_FIELDS } from '../Referentials/ReferentialsIndex.jsx';
 import { FieldInput, emptyForm } from '../Referentials/ReferentialPage.jsx';
 import { useI18n } from '../../i18n/I18nContext';
@@ -117,14 +117,25 @@ export default function DetailPage() {
   const canEditLines = pr.status === 'brouillon' && isRequester;
   const canEditHeader = pr.status === 'brouillon' && isRequester;
   const isSoguipal = pr.entity_code === 'SOGUIPAL';
+  // Reclassement de priorité : achats / contrôle de gestion de l'entité (ou super_admin), tant que
+  // la demande n'est pas clôturée (miroir du backend).
+  const canReclassPriorite = (isSuperAdmin(user)
+    || hasRoleOnEntity(user, 'service_achat', pr.entity_id)
+    || hasRoleOnEntity(user, 'controle_gestion', pr.entity_id))
+    && !['bon_commande_genere', 'rejetee', 'annulee'].includes(pr.status);
+  const besoinStr = pr.date_besoin ? String(pr.date_besoin).slice(0, 10).split('-').reverse().join('/') : null;
+  const prioAdjusted = pr.priorite_ajustee_par && pr.priorite_demandee && pr.priorite_demandee !== pr.priorite;
 
   function openHeaderEdit() {
-    setHdr({ objet: pr.objet || '', justification: pr.justification || '', businessUnitId: pr.business_unit_id || '' });
+    setHdr({
+      objet: pr.objet || '', justification: pr.justification || '', businessUnitId: pr.business_unit_id || '',
+      priorite: pr.priorite || 'normale', dateBesoin: pr.date_besoin ? String(pr.date_besoin).slice(0, 10) : '',
+    });
     setEditHeader(true);
   }
   async function saveHeader() {
     if (!hdr.objet.trim()) return;
-    const payload = { objet: hdr.objet.trim(), justification: hdr.justification };
+    const payload = { objet: hdr.objet.trim(), justification: hdr.justification, priorite: hdr.priorite, dateBesoin: hdr.dateBesoin || null };
     if (isSoguipal) payload.businessUnitId = hdr.businessUnitId ? Number(hdr.businessUnitId) : null;
     const ok = await guarded(() => client.put(`/purchase-requests/${pr.id}`, payload), t('prd.headerUpdated'));
     if (ok) setEditHeader(false);
@@ -179,6 +190,18 @@ export default function DetailPage() {
               {t('prc.justification')}
               <textarea value={hdr.justification} onChange={e => setHdr({ ...hdr, justification: e.target.value })} style={{ minHeight: 90 }} />
             </label>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 150px', minWidth: 0 }}>
+                {t('prd.priority')}
+                <select value={hdr.priorite} onChange={e => setHdr({ ...hdr, priorite: e.target.value })}>
+                  {PRIORITY_ORDER.map(p => <option key={p} value={p}>{t('ppriority.' + p)}</option>)}
+                </select>
+              </label>
+              <label className="field" style={{ flex: '1 1 150px', minWidth: 0 }}>
+                {t('prd.needBy')}
+                <input type="date" value={hdr.dateBesoin} onChange={e => setHdr({ ...hdr, dateBesoin: e.target.value })} />
+              </label>
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-primary btn-sm" disabled={!hdr.objet.trim()} onClick={saveHeader}>{t('common.save')}</button>
               <button className="btn btn-secondary btn-sm" onClick={() => setEditHeader(false)}>{t('common.cancel')}</button>
@@ -192,6 +215,24 @@ export default function DetailPage() {
             <p><strong>{t('prd.requester')} :</strong> {pr.requester_prenom} {pr.requester_nom}</p>
             {pr.justification && <p><strong>{t('prc.justification')} :</strong> {pr.justification}</p>}
           </>
+        )}
+        <p style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong>{t('prd.priority')} :</strong>
+          <PriorityBadge priorite={pr.priorite} />
+          {canReclassPriorite && (
+            <select value={pr.priorite} style={{ padding: '2px 6px' }} title={t('prd.reclassHint')}
+              onChange={e => guarded(() => client.put(`/purchase-requests/${pr.id}/priorite`, { priorite: e.target.value }), t('prd.reclassSaved'))}>
+              {PRIORITY_ORDER.map(p => <option key={p} value={p}>{t('ppriority.' + p)}</option>)}
+            </select>
+          )}
+          {prioAdjusted && (
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+              ({t('ppriority.' + pr.priorite_demandee)} {t('prd.priorityProposed')} → {t('prd.priorityAdjustedBy', { who: `${pr.priorite_ajustee_prenom || ''} ${pr.priorite_ajustee_nom || ''}`.trim() })})
+            </span>
+          )}
+        </p>
+        {besoinStr && (
+          <p><strong>{t('prd.needBy')} :</strong> {besoinStr}</p>
         )}
         <p style={{ marginBottom: 0, marginTop: editHeader ? 14 : undefined }}><strong>{t('prd.finalAmount')} :</strong>{' '}
           {pr.montant_final ? (

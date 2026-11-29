@@ -21,8 +21,8 @@ router.use(requireSubModule('achats'));
 
 router.post('/', requireAuth, async (req, res, next) => {
   try {
-    const { entityId, siteId, objet, justification, devise, businessUnitId } = req.body || {};
-    res.status(201).json(await service.createDraft(req.user, { entityId, siteId, objet, justification, devise, businessUnitId }));
+    const { entityId, siteId, objet, justification, devise, businessUnitId, priorite, dateBesoin } = req.body || {};
+    res.status(201).json(await service.createDraft(req.user, { entityId, siteId, objet, justification, devise, businessUnitId, priorite, dateBesoin }));
   } catch (e) { next(e); }
 });
 
@@ -154,9 +154,16 @@ router.get('/:id', requireAuth, async (req, res, next) => {
 // Permet de compléter/corriger une DA renvoyée pour complément, au-delà des seules lignes.
 router.put('/:id', requireAuth, async (req, res, next) => {
   try {
-    const { objet, justification, businessUnitId } = req.body || {};
-    res.json(await service.updateDraft(req.user, Number(req.params.id), { objet, justification, businessUnitId }));
+    const { objet, justification, businessUnitId, priorite, dateBesoin } = req.body || {};
+    res.json(await service.updateDraft(req.user, Number(req.params.id), { objet, justification, businessUnitId, priorite, dateBesoin }));
   } catch (e) { next(e); }
+});
+
+// Reclassement de la priorité effective par les achats / le contrôle de gestion (gouvernance :
+// le demandeur propose, les achats ajustent). Autorisation fine gérée dans le service.
+router.put('/:id/priorite', requireAuth, async (req, res, next) => {
+  try { res.json(await service.reclassPriorite(req.user, Number(req.params.id), (req.body || {}).priorite)); }
+  catch (e) { next(e); }
 });
 
 router.post('/:id/submit', requireAuth, async (req, res, next) => {
