@@ -83,11 +83,10 @@ export default function DsiReferentiels() {
       <h1 className="page-title" style={{ marginBottom: 6 }}>{t('dsi.ref.title')}</h1>
       <p className="page-subtitle" style={{ marginBottom: 12 }}>{t('dsi.ref.subtitle')}</p>
 
-      <div className="subnav" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+      <div className="subnav" style={{ marginBottom: 14 }}>
         {TAB_ORDER.map(k => (
           <button key={k} type="button" onClick={() => setTab(k)}
-            className={tab === k ? 'active' : undefined}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', font: 'inherit', padding: '6px 10px', color: tab === k ? 'var(--color-primary)' : 'var(--color-text-muted)', borderBottom: tab === k ? '2px solid var(--color-primary)' : '2px solid transparent' }}>
+            className="subnav-group" data-active={tab === k ? 'true' : undefined}>
             {TABS[k].title}
           </button>
         ))}
