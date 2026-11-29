@@ -46,3 +46,29 @@ export function StatusBadge({ status }) {
     </span>
   );
 }
+
+// ─── Priorité d'une demande d'achat ────────────────────────────────────────
+// Du moins au plus urgent. Le rang sert au tri (file d'attente achats : plus urgent en tête).
+export const PRIORITY_ORDER = ['critique', 'haute', 'normale', 'basse'];
+export const PRIORITY_RANK = { critique: 4, haute: 3, normale: 2, basse: 1 };
+export const DEFAULT_PRIORITY = 'normale';
+
+// Couleurs theme-aware (tokens --status-*) : basse = calme (gris), normale = bleu doux,
+// haute = ambre, critique = rouge.
+export const PRIORITY_COLORS = {
+  basse: { bg: 'var(--status-neutral-bg)', fg: 'var(--status-neutral-fg)' },
+  normale: { bg: 'var(--status-blue-bg)', fg: 'var(--status-blue-fg)' },
+  haute: { bg: 'var(--status-amber-bg)', fg: 'var(--status-amber-fg)' },
+  critique: { bg: 'var(--status-red-bg)', fg: 'var(--status-red-fg)' },
+};
+
+export function PriorityBadge({ priorite }) {
+  const { t } = useI18n();
+  const p = priorite || DEFAULT_PRIORITY;
+  const c = PRIORITY_COLORS[p] || PRIORITY_COLORS.normale;
+  return (
+    <span className="badge" style={{ background: c.bg, color: c.fg, whiteSpace: 'nowrap' }}>
+      {t('ppriority.' + p)}
+    </span>
+  );
+}

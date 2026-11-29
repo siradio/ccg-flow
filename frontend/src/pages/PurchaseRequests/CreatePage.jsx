@@ -5,6 +5,7 @@ import { useAuth, isSuperAdmin } from '../../auth/AuthContext';
 import WorkflowTimeline from '../../components/WorkflowTimeline';
 import { useI18n } from '../../i18n/I18nContext';
 import { useAchatFormat } from './useAchatFormat';
+import { PRIORITY_ORDER } from './statusLabels.jsx';
 
 // Statut fictif "rien n'a encore démarré" : sert uniquement à faire afficher WorkflowTimeline en
 // mode aperçu (toutes les étapes "à venir") avant même qu'une demande existe.
@@ -22,7 +23,7 @@ export default function CreatePage() {
   const [businessUnits, setBusinessUnits] = useState([]);
   const [products, setProducts] = useState([]);
   const [steps, setSteps] = useState([]);
-  const [form, setForm] = useState({ entityId: '', objet: '', justification: '', businessUnitId: '' });
+  const [form, setForm] = useState({ entityId: '', objet: '', justification: '', businessUnitId: '', priorite: 'normale', dateBesoin: '' });
   const [proforma, setProforma] = useState(null);
   const [lines, setLines] = useState([emptyLine()]);
   const [error, setError] = useState('');
@@ -84,7 +85,8 @@ export default function CreatePage() {
 
     setSaving(doSubmit ? 'submit' : 'draft');
     try {
-      const payload = { entityId: Number(form.entityId), objet: form.objet, justification: form.justification };
+      const payload = { entityId: Number(form.entityId), objet: form.objet, justification: form.justification, priorite: form.priorite };
+      if (form.dateBesoin) payload.dateBesoin = form.dateBesoin;
       if (isSoguipal && form.businessUnitId) payload.businessUnitId = Number(form.businessUnitId);
       const res = await client.post('/purchase-requests', payload);
       const id = res.data.id;
@@ -148,6 +150,20 @@ export default function CreatePage() {
             {t('prc.justification')}
             <textarea value={form.justification} onChange={e => setForm({ ...form, justification: e.target.value })} style={{ minHeight: 70 }} />
           </label>
+
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <label className="field" style={{ flex: '1 1 160px', minWidth: 0 }}>
+              {t('prc.priority')}
+              <select value={form.priorite} onChange={e => setForm({ ...form, priorite: e.target.value })}>
+                {PRIORITY_ORDER.map(p => <option key={p} value={p}>{t('ppriority.' + p)}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{ flex: '1 1 160px', minWidth: 0 }}>
+              {t('prc.needBy')}
+              <input type="date" value={form.dateBesoin} onChange={e => setForm({ ...form, dateBesoin: e.target.value })} />
+            </label>
+          </div>
+          <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '-4px 0 0' }}>{t('prc.priorityHint')}</p>
 
           {/* Détail des articles — fusionné dans l'écran de création */}
           <div style={{ borderTop: '1px solid var(--color-border)', margin: '4px 0 0', paddingTop: 14 }}>

@@ -4,7 +4,7 @@ import client from '../../api/client';
 import * as XLSX from 'xlsx';
 import { useAuth, isSuperAdmin, hasSubModuleLevel } from '../../auth/AuthContext';
 import Loading from '../../components/Loading';
-import { StatusBadge, STATUS_LABELS, STATUS_ORDER } from './statusLabels.jsx';
+import { StatusBadge, STATUS_LABELS, STATUS_ORDER, PriorityBadge, PRIORITY_ORDER, PRIORITY_RANK } from './statusLabels.jsx';
 import { useSort, SortTh } from '../../components/useSort.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 import SupplierFormModal from '../Referentials/SupplierFormModal.jsx';
@@ -16,6 +16,15 @@ const canExportAchats = (user) => isSuperAdmin(user) || (user?.roles || []).some
 
 const UI_PAGE_SIZE = 20;
 const pad2 = (n) => String(n).padStart(2, '0');
+
+// Statuts « clôturés » : plus rien à traiter côté achats → exclus des compteurs d'urgence/retard.
+const TERMINAL_STATUSES = ['bon_commande_genere', 'rejetee', 'annulee'];
+const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+// date_besoin renvoyée par l'API = texte 'YYYY-MM-DD' (cast serveur, sans décalage de fuseau).
+const besoinYmd = (pr) => (typeof pr.date_besoin === 'string' && pr.date_besoin ? pr.date_besoin.slice(0, 10) : null);
+const besoinStr = (pr) => { const d = besoinYmd(pr); return d ? d.split('-').reverse().join('/') : '—'; };
+const isLate = (pr) => { const d = besoinYmd(pr); return !!d && !TERMINAL_STATUSES.includes(pr.status) && d < todayYmd(); };
+const isUrgentOpen = (pr) => !TERMINAL_STATUSES.includes(pr.status) && (pr.priorite === 'critique' || pr.priorite === 'haute');
 // Bornes du mois en cours (valeurs par défaut du filtre d'export).
 function currentMonthRange() {
   const now = new Date();
@@ -54,6 +63,7 @@ export default function ListPage() {
   const [entityFilter, setEntityFilter] = useState('');
   const [buFilter, setBuFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [prioFilter, setPrioFilter] = useState('');
   useEffect(() => {
     client.get('/entities').then(r => setEntities(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBusinessUnits(r.data)).catch(() => setBusinessUnits([]));
@@ -82,6 +92,8 @@ export default function ListPage() {
         'Business Unit': r.business_unit || '',
         'Objet': r.objet || '',
         'Demandeur': r.demandeur || '',
+        'Priorité': ({ basse: 'Basse', normale: 'Normale', haute: 'Haute', critique: 'Critique' })[r.priorite] || r.priorite || '',
+        'Date de besoin': r.date_besoin ? String(r.date_besoin).slice(0, 10).split('-').reverse().join('/') : '',
         'Statut': STATUS_LABELS[r.statut] || r.statut,
         'Montant articles': r.montant_final != null ? Number(r.montant_final) : (r.montant_bon_commande != null ? Number(r.montant_bon_commande) : ''),
         'Frais': r.montant_frais != null ? Number(r.montant_frais) : '',
@@ -94,7 +106,7 @@ export default function ListPage() {
         'Date création': fmtDate(r.created_at),
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [{ wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 30 }, { wch: 22 }, { wch: 24 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 24 }, { wch: 18 }, { wch: 12 }, { wch: 30 }, { wch: 12 }];
+      ws['!cols'] = [{ wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 30 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 24 }, { wch: 18 }, { wch: 12 }, { wch: 30 }, { wch: 12 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Achats');
       const suffix = [exportFrom, exportTo].filter(Boolean).join('_') || 'tout';
@@ -148,14 +160,18 @@ export default function ListPage() {
   const byEntity = entityFilter ? prs.filter(pr => Number(pr.entity_id) === Number(entityFilter)) : prs;
   const byBu = (isSoguipalSelected && buFilter) ? byEntity.filter(pr => Number(pr.business_unit_id) === Number(buFilter)) : byEntity;
   const byStatus = statusFilter ? byBu.filter(pr => pr.status === statusFilter) : byBu;
-  const filtered = !term ? byStatus : byStatus.filter(pr =>
+  const byPrio = prioFilter ? byStatus.filter(pr => (pr.priorite || 'normale') === prioFilter) : byStatus;
+  const filtered = !term ? byPrio : byPrio.filter(pr =>
     [pr.numero, pr.entity_code, pr.objet, `${pr.requester_prenom || ''} ${pr.requester_nom || ''}`, dateStr(pr.created_at)]
       .some(v => String(v || '').toLowerCase().includes(term))
   );
   const rows = apply(filtered);
   // Pagination client : 20 par page ; retour page 1 quand la recherche/les filtres changent le total.
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [q, effectiveMineOnly, pendingOnly, entityFilter, buFilter, statusFilter]);
+  useEffect(() => { setPage(1); }, [q, effectiveMineOnly, pendingOnly, entityFilter, buFilter, statusFilter, prioFilter]);
+  // Compteurs de backlog (sur l'ensemble visible, hors recherche) : urgentes à traiter + en retard.
+  const urgentCount = prs.filter(isUrgentOpen).length;
+  const lateCount = prs.filter(isLate).length;
   const pageRows = rows.slice((page - 1) * UI_PAGE_SIZE, page * UI_PAGE_SIZE);
 
   return (
@@ -214,6 +230,21 @@ export default function ListPage() {
         />
       )}
 
+      {(urgentCount > 0 || lateCount > 0) && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          {urgentCount > 0 && (
+            <span className="badge" style={{ background: 'var(--status-amber-bg)', color: 'var(--status-amber-fg)', fontWeight: 600 }}>
+              ⚡ {t('pr.urgentBanner', { n: urgentCount })}
+            </span>
+          )}
+          {lateCount > 0 && (
+            <span className="badge" style={{ background: 'var(--status-red-bg)', color: 'var(--status-red-fg)', fontWeight: 600 }}>
+              ⏰ {t('pr.lateBanner', { n: lateCount })}
+            </span>
+          )}
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 20, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
         <input type="search" value={q} onChange={e => setQ(e.target.value)}
           placeholder={t('pr.searchPlaceholder')} style={{ minWidth: 280, flex: '0 1 340px' }} />
@@ -234,6 +265,11 @@ export default function ListPage() {
           <option value="">{t('pr.allStatuses')}</option>
           {STATUS_ORDER.map(s => <option key={s} value={s}>{t(`pstatus.${s}`)}</option>)}
         </select>
+        <select value={prioFilter} aria-label={t('pr.th.priority')} style={{ minWidth: 140 }}
+          onChange={e => setPrioFilter(e.target.value)}>
+          <option value="">{t('pr.allPriorities')}</option>
+          {PRIORITY_ORDER.map(p => <option key={p} value={p}>{t('ppriority.' + p)}</option>)}
+        </select>
         {canSeeEntityWide && (
           <>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
@@ -253,6 +289,8 @@ export default function ListPage() {
               <thead>
                 <tr>
                   <SortTh label={t('pr.th.number')} colKey="numero" get={r => r.numero} sort={sort} by={by} />
+                  <SortTh label={t('pr.th.priority')} colKey="priority" get={r => PRIORITY_RANK[r.priorite] || 0} sort={sort} by={by} />
+                  <SortTh label={t('pr.th.needBy')} colKey="needBy" get={r => besoinYmd(r)} sort={sort} by={by} />
                   <SortTh label={t('pr.th.entity')} colKey="entity" get={r => r.entity_code} sort={sort} by={by} />
                   <SortTh label={t('pr.th.subject')} colKey="objet" get={r => r.objet} sort={sort} by={by} />
                   <SortTh label={t('pr.th.requester')} colKey="requester" get={r => `${r.requester_prenom || ''} ${r.requester_nom || ''}`.trim()} sort={sort} by={by} />
@@ -265,6 +303,14 @@ export default function ListPage() {
                 {pageRows.map(pr => (
                   <tr key={pr.id}>
                     <td><Link to={`/purchase-requests/${pr.id}`}>{pr.numero}</Link></td>
+                    <td><PriorityBadge priorite={pr.priorite} /></td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {pr.date_besoin ? (
+                        <span style={isLate(pr) ? { color: 'var(--status-red-fg)', fontWeight: 600 } : undefined}>
+                          {besoinStr(pr)}{isLate(pr) && ' ⏰'}
+                        </span>
+                      ) : <span style={{ color: 'var(--color-text-muted)' }}>—</span>}
+                    </td>
                     <td>{pr.entity_code}</td>
                     <td>{pr.objet}</td>
                     <td>{pr.requester_prenom} {pr.requester_nom}</td>
@@ -282,7 +328,7 @@ export default function ListPage() {
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td className="empty-row" colSpan={7}>
+                  <tr><td className="empty-row" colSpan={9}>
                     {term ? t('pr.emptySearch') : pendingOnly ? t('pr.emptyPending') : t('pr.empty')}
                   </td></tr>
                 )}
