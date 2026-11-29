@@ -167,25 +167,27 @@ export default function ListPage() {
       )}
       <div className="page-header">
         <h1 className="page-title">{t('nav.purchases')}</h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {canExport && (
-            <Link to="/purchase-requests/rapport" className="btn btn-secondary">{t('pr.reportBtn')}</Link>
-          )}
-          {canExport && (
-            <Link to="/purchase-requests/suivi-charges" className="btn btn-secondary">{t('pr.chargesBtn')}</Link>
-          )}
-          {canExport && (
-            <button type="button" className="btn btn-secondary" onClick={() => setExportOpen(o => !o)}>{t('pr.export.btn')}</button>
-          )}
-          {canAddSupplier && (
-            <button type="button" className="btn btn-secondary" onClick={() => setAddSupplierOpen(true)}>{t('refx.addSupplierBtn')}</button>
-          )}
-          {canManageFees && (
-            <Link to="/purchase-requests/frais" className="btn btn-secondary">{t('pr.feeTypesBtn')}</Link>
-          )}
-          {canManageFees && (
-            <Link to="/purchase-requests/motifs-reception" className="btn btn-secondary">{t('pr.receptionMotifsBtn')}</Link>
-          )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <nav className="subnav" style={{ margin: 0 }}>
+            {canExport && (
+              <Link to="/purchase-requests/rapport" style={{ '--tab': '#6366f1' }}>{t('pr.reportBtn')}</Link>
+            )}
+            {canExport && (
+              <Link to="/purchase-requests/suivi-charges" style={{ '--tab': '#0d9488' }}>{t('pr.chargesBtn')}</Link>
+            )}
+            {canExport && (
+              <button type="button" className="subnav-group" style={{ '--tab': '#f59e0b' }} onClick={() => setExportOpen(o => !o)}>{t('pr.export.btn')}</button>
+            )}
+            {canAddSupplier && (
+              <button type="button" className="subnav-group" style={{ '--tab': '#0ea5e9' }} onClick={() => setAddSupplierOpen(true)}>{t('refx.addSupplierBtn')}</button>
+            )}
+            {canManageFees && (
+              <Link to="/purchase-requests/frais" style={{ '--tab': '#8b5cf6' }}>{t('pr.feeTypesBtn')}</Link>
+            )}
+            {canManageFees && (
+              <Link to="/purchase-requests/motifs-reception" style={{ '--tab': '#22c55e' }}>{t('pr.receptionMotifsBtn')}</Link>
+            )}
+          </nav>
           <Link to="/purchase-requests/new" className="btn btn-primary">{t('pr.newBtn')}</Link>
         </div>
       </div>
