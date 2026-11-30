@@ -62,8 +62,26 @@ function EmptyChart() {
 export default function QhseDashboard() {
   const { t } = useI18n();
   const [d, setD] = useState(null);
+  const [entities, setEntities] = useState([]);
+  const [bus, setBus] = useState([]);
+  const [filters, setFilters] = useState({ from: '', to: '', entityId: '', businessUnitId: '' });
 
-  useEffect(() => { client.get('/qhse/dashboard').then(r => setD(r.data)).catch(() => {}); }, []);
+  useEffect(() => {
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
+    client.get('/business-units/mine').then(r => setBus(r.data || [])).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const p = {};
+    if (filters.from) p.date_from = filters.from;
+    if (filters.to) p.date_to = filters.to;
+    if (filters.entityId) p.entity_id = filters.entityId;
+    if (filters.businessUnitId) p.business_unit_id = filters.businessUnitId;
+    client.get('/qhse/dashboard', { params: p }).then(r => setD(r.data)).catch(() => {});
+  }, [filters]);
+
+  const setF = (k, v) => setFilters(f => ({ ...f, [k]: v }));
+  const resetF = () => setFilters({ from: '', to: '', entityId: '', businessUnitId: '' });
+
   if (!d) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;
 
   const tAna = tauxConformite(d.analyses.parConformite);
@@ -74,11 +92,42 @@ export default function QhseDashboard() {
   const graviteData = (d.nc.parGravite || []).map(x => ({ name: x.k, value: x.n }));
   const niveauData = toPie(d.sstRisks?.parNiveau, k => t('qhse.sstniv.' + k));
   const accTypeData = toPie(d.sstAccidents?.parType, k => t('qhse.ssttype.' + k));
+  const tHyg = tauxConformite(d.hygiene?.parConformite || {});
+  const hygTypeData = (d.hygiene?.parType || []).map(x => ({ name: x.type, conformes: x.conformes, non_conformes: x.non_conformes }));
 
   return (
     <div>
       <QhseSubnav />
       <h1 className="page-title">{t('qhse.dash.title')}</h1>
+
+      {/* Filtres : période / entité / BU */}
+      <div className="card" style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 16 }}>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.du')}</span>
+          <input type="date" value={filters.from} max={filters.to || undefined} onChange={e => setF('from', e.target.value)} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.au')}</span>
+          <input type="date" value={filters.to} min={filters.from || undefined} onChange={e => setF('to', e.target.value)} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.entite')}</span>
+          <select value={filters.entityId} onChange={e => setF('entityId', e.target.value)}>
+            <option value="">{t('qhse.dash.toutes')}</option>
+            {entities.map(e => <option key={e.id} value={e.id}>{e.code}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.bu')}</span>
+          <select value={filters.businessUnitId} onChange={e => setF('businessUnitId', e.target.value)}>
+            <option value="">{t('qhse.dash.tous')}</option>
+            {bus.map(b => <option key={b.id} value={b.id}>{b.nom}</option>)}
+          </select>
+        </label>
+        {(filters.from || filters.to || filters.entityId || filters.businessUnitId) && (
+          <button type="button" className="btn btn-secondary" onClick={resetF}>{t('qhse.dash.reinit')}</button>
+        )}
+      </div>
 
       {/* KPIs */}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -106,6 +155,47 @@ export default function QhseDashboard() {
         <Tile label={t('qhse.dash.tg')} value={d.sstIndicateurs?.tg ?? '—'} hint={`TG ${d.sstIndicateurs?.annee ?? ''}`} tone={(d.sstIndicateurs?.tg ?? 0) > 1 ? 'bad' : null} />
       </div>
 
+      {/* Hygiène (inspections) */}
+      <h3 style={{ marginTop: 4, marginBottom: 8 }}>{t('qhse.dash.hygiene')}</h3>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <Tile label={t('qhse.dash.hyInspections')} value={d.hygiene?.total ?? 0}
+          hint={tHyg == null ? t('qhse.dash.noVerdict') : `${tHyg}% ${t('qhse.dash.hyConformes')}`}
+          tone={tHyg == null ? null : tHyg >= 90 ? 'good' : tHyg >= 70 ? 'warn' : 'bad'} />
+        <Tile label={t('qhse.dash.nonConformes')} value={d.hygiene?.parConformite?.non_conforme ?? 0}
+          tone={(d.hygiene?.parConformite?.non_conforme ?? 0) > 0 ? 'bad' : 'good'} />
+        <Tile label={t('qhse.dash.hyBrouillons')} value={d.hygiene?.brouillons ?? 0}
+          tone={(d.hygiene?.brouillons ?? 0) > 0 ? 'warn' : null} />
+      </div>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
+        <ChartCard title={t('qhse.dash.hyParType')} flex="2 1 520px" height={260}>
+          {hygTypeData.length
+            ? <BarChart data={hygTypeData} layout="vertical" margin={{ left: 20, right: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
+                <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="conformes" name={t('qhse.conf.conforme')} stackId="h" fill="#15803d" barSize={16} radius={[0, 0, 0, 0]} />
+                <Bar dataKey="non_conformes" name={t('qhse.conf.non_conforme')} stackId="h" fill="#b91c1c" barSize={16} radius={[0, 4, 4, 0]} />
+              </BarChart>
+            : <EmptyChart />}
+        </ChartCard>
+        <div className="card" style={{ flex: '1 1 360px', minWidth: 300 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{t('qhse.dash.hyNonConformes')}</div>
+          <div className="table-wrap"><table><thead><tr>
+            <th>{t('qhse.dash.hyDate')}</th><th>{t('qhse.dash.hyType')}</th><th>{t('qhse.dash.hyZone')}</th><th>{t('qhse.dash.entite')}</th>
+          </tr></thead><tbody>
+            {(d.hygiene?.nonConformes || []).map(i => (
+              <tr key={i.id}>
+                <td><Link to={`/qhse/inspections/${i.id}`}>{i.date_inspection || '—'}</Link></td>
+                <td>{i.type_libelle || '—'}</td><td>{i.zone || '—'}</td><td>{i.entite || '—'}</td>
+              </tr>
+            ))}
+            {(d.hygiene?.nonConformes || []).length === 0 && <tr><td colSpan={4} className="empty-row">{t('qhse.dash.rien')}</td></tr>}
+          </tbody></table></div>
+        </div>
+      </div>
+
       {/* Graphiques */}
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 16 }}>
         <ChartCard title={t('qhse.dash.tendance')} flex="2 1 520px" height={260}>
@@ -118,6 +208,7 @@ export default function QhseDashboard() {
             <Bar dataKey="analyses" name={t('qhse.dash.analyses')} fill={PRIMARY} radius={[4, 4, 0, 0]} barSize={18} />
             <Bar dataKey="analyses_nc" name={t('qhse.dash.nonConformes')} fill="#b91c1c" radius={[4, 4, 0, 0]} barSize={18} />
             <Line dataKey="nc" name={t('qhse.dash.ncOuvertes')} stroke="#b45309" strokeWidth={2} dot={{ r: 3 }} />
+            <Line dataKey="inspections" name={t('qhse.dash.hyInspections')} stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
         </ChartCard>
 

@@ -1,135 +1,242 @@
-// Module QHSE — Lot 4. Tableau de bord : agrège l'existant (analyses, contrôles production &
-// expéditions, non-conformités / CAPA, libération des lots). Lecture seule, aucun calcul inventé —
-// de simples comptages sur les statuts / conformités déjà enregistrés.
+// Module QHSE — Tableau de bord. Agrège l'existant (analyses, contrôles production & expéditions,
+// non-conformités / CAPA, libération des lots, réclamations, audits, métrologie, SST, GED, actions)
+// + volet HYGIÈNE (inspections). Lecture seule, simples comptages sur des données déjà saisies.
+//
+// Filtres (optionnels) : période (du/au sur created_at), entité et business unit.
+//  • Les métriques de FLUX (volumes créés sur la période, répartitions, tendance) respectent la
+//    période ; les métriques d'ÉTAT (ouvertes, en retard, à vérifier…) ignorent la période mais
+//    respectent entité + BU. Entité et BU s'appliquent partout où les colonnes existent.
 const { all, one } = require('../../db');
 
-// Répartition {valeur: compte} d'une colonne, en ignorant les NULL.
-async function countBy(table, column, where) {
+// Construit le fragment WHERE + params pour une requête mono-table (alias optionnel).
+//  opts.date   = true → ajoute la période (created_at).
+//  opts.hasBu  = false → table sans colonne business_unit_id (ex. qhse_analyses) : on n'applique
+//                        pas le filtre BU dessus (l'entité et la période s'appliquent quand même).
+function cond(filters, alias, opts = {}) {
+  const { date = false, hasBu = true, hasEntity = true } = opts;
+  const a = alias ? alias + '.' : '';
+  const parts = [];
+  const params = [];
+  if (hasEntity && filters.entityId != null) { params.push(filters.entityId); parts.push(`${a}entity_id = $${params.length}`); }
+  if (hasBu && filters.businessUnitId != null) { params.push(filters.businessUnitId); parts.push(`${a}business_unit_id = $${params.length}`); }
+  if (date && filters.from) { params.push(filters.from); parts.push(`${a}created_at >= $${params.length}`); }
+  if (date && filters.to) { params.push(filters.to); parts.push(`${a}created_at < ($${params.length}::date + 1)`); }
+  return { where: parts.join(' AND '), params };
+}
+
+// Variante pour la tendance (plusieurs sous-requêtes dans UNE requête) : entité + BU uniquement,
+// avec des placeholders réutilisés ($1/$2) partagés par toutes les sous-requêtes.
+function teamScope(filters) {
+  const params = [];
+  let eIdx = 0, bIdx = 0;
+  if (filters.entityId != null) { params.push(filters.entityId); eIdx = params.length; }
+  if (filters.businessUnitId != null) { params.push(filters.businessUnitId); bIdx = params.length; }
+  const frag = (alias, opts = {}) => {
+    const { hasBu = true } = opts;
+    const a = alias ? alias + '.' : '';
+    let s = '';
+    if (eIdx) s += ` AND ${a}entity_id = $${eIdx}`;
+    if (hasBu && bIdx) s += ` AND ${a}business_unit_id = $${bIdx}`;
+    return s;
+  };
+  return { params, frag };
+}
+
+// Combine une condition statique (ex. "statut <> 'cloturee'") avec le filtre entité/BU/période.
+function whereOf(staticCond, c) {
+  const parts = [staticCond, c.where].filter(Boolean);
+  return parts.length ? 'WHERE ' + parts.join(' AND ') : '';
+}
+
+// Répartition {valeur: compte} d'une colonne (NULL ignorés), avec filtre.
+async function countBy(table, column, c) {
+  const conds = [`${column} IS NOT NULL`];
+  if (c && c.where) conds.push(c.where);
   const rows = await all(
-    `SELECT ${column} AS k, COUNT(*)::int AS n FROM ${table}
-      WHERE ${column} IS NOT NULL ${where ? 'AND ' + where : ''} GROUP BY ${column}`);
+    `SELECT ${column} AS k, COUNT(*)::int AS n FROM ${table} WHERE ${conds.join(' AND ')} GROUP BY ${column}`,
+    (c && c.params) || []);
   const out = {};
   for (const r of rows) out[r.k] = r.n;
   return out;
 }
 
-async function getDashboard() {
+async function getDashboard(filters = {}) {
+  const scalar = async (sql, params) => (await one(sql, params)).n;
+
+  // ── Analyses / contrôles (FLUX : période appliquée) ──────────────────────────────────────────
+  // qhse_analyses n'a pas de business_unit_id → filtre BU non applicable (entité + période OK).
+  const fAna = cond(filters, '', { date: true, hasBu: false });
   const analyses = {
-    total: (await one('SELECT COUNT(*)::int AS n FROM qhse_analyses')).n,
-    parStatut: await countBy('qhse_analyses', 'statut'),
-    parConformite: await countBy('qhse_analyses', 'conformite'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_analyses ${fAna.where ? 'WHERE ' + fAna.where : ''}`, fAna.params),
+    parStatut: await countBy('qhse_analyses', 'statut', fAna),
+    parConformite: await countBy('qhse_analyses', 'conformite', fAna),
   };
+  const fProd = cond(filters, '', { date: true });
   const production = {
-    total: (await one('SELECT COUNT(*)::int AS n FROM qhse_production_controls')).n,
-    parConformite: await countBy('qhse_production_controls', 'conformite'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_production_controls ${fProd.where ? 'WHERE ' + fProd.where : ''}`, fProd.params),
+    parConformite: await countBy('qhse_production_controls', 'conformite', fProd),
   };
+  const fExp = cond(filters, '', { date: true });
   const expeditions = {
-    total: (await one('SELECT COUNT(*)::int AS n FROM qhse_shipment_controls')).n,
-    parConformite: await countBy('qhse_shipment_controls', 'conformite'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_shipment_controls ${fExp.where ? 'WHERE ' + fExp.where : ''}`, fExp.params),
+    parConformite: await countBy('qhse_shipment_controls', 'conformite', fExp),
   };
+
+  // ── Non-conformités (total = flux ; ouvertes/gravité = état) ──────────────────────────────────
+  const fNcFlux = cond(filters, '', { date: true });
+  const fNcEtat = cond(filters, '', { date: false });
   const nc = {
-    total: (await one('SELECT COUNT(*)::int AS n FROM qhse_nonconformities')).n,
-    ouvertes: (await one(`SELECT COUNT(*)::int AS n FROM qhse_nonconformities WHERE statut <> 'cloturee'`)).n,
-    parStatut: await countBy('qhse_nonconformities', 'statut'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_nonconformities ${fNcFlux.where ? 'WHERE ' + fNcFlux.where : ''}`, fNcFlux.params),
+    ouvertes: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_nonconformities ${whereOf(`statut <> 'cloturee'`, fNcEtat)}`, fNcEtat.params),
+    parStatut: await countBy('qhse_nonconformities', 'statut', fNcFlux),
     parGravite: await all(
       `SELECT COALESCE(sv.libelle, '—') AS k, COUNT(*)::int AS n
          FROM qhse_nonconformities n LEFT JOIN qhse_nc_severities sv ON sv.id = n.severity_id
-        WHERE n.statut <> 'cloturee' GROUP BY sv.libelle`),
+        ${whereOf(`n.statut <> 'cloturee'`, cond(filters, 'n', { date: false }))} GROUP BY sv.libelle`,
+      cond(filters, 'n', { date: false }).params),
   };
-  // Actions CAPA en retard (échéance dépassée et non faites).
+  // Actions CAPA en retard (état) — filtre porté par la NC parente.
+  const fCapa = cond(filters, 'n', { date: false });
   const capaRetard = await all(
     `SELECT a.id, a.description, a.responsable, a.echeance, n.id AS nc_id, n.numero AS nc_numero
        FROM qhse_nc_actions a JOIN qhse_nonconformities n ON n.id = a.nc_id
-      WHERE a.statut <> 'faite' AND a.echeance IS NOT NULL AND a.echeance < CURRENT_DATE
-      ORDER BY a.echeance LIMIT 50`);
-  // Non-conformités ouvertes (liste courte).
+      WHERE a.statut <> 'faite' AND a.echeance IS NOT NULL AND a.echeance < CURRENT_DATE${fCapa.where ? ' AND ' + fCapa.where : ''}
+      ORDER BY a.echeance LIMIT 50`, fCapa.params);
+  const fNcList = cond(filters, 'nn', { date: false });
   const ncOuvertes = await all(
     `SELECT n.id, n.numero, n.date_detection, n.statut, n.product_nom, sv.libelle AS severity_libelle
        FROM (SELECT nn.*, p.designation AS product_nom FROM qhse_nonconformities nn
-               LEFT JOIN products p ON p.id = nn.product_id) n
+               LEFT JOIN products p ON p.id = nn.product_id
+              WHERE nn.statut <> 'cloturee'${fNcList.where ? ' AND ' + fNcList.where : ''}) n
        LEFT JOIN qhse_nc_severities sv ON sv.id = n.severity_id
-      WHERE n.statut <> 'cloturee' ORDER BY n.created_at DESC LIMIT 20`);
-  // Lots sous statut qualité (répartition actuelle, lots statués uniquement).
+      ORDER BY n.created_at DESC LIMIT 20`, fNcList.params);
+
+  // Lots sous statut qualité : état instantané du stock, non rattaché à l'entité → non filtré.
   const lots = await countBy('stock_lots', 'statut_qualite');
 
-  // --- Nouveaux modules (extension QHSE : réclamations, audits, métrologie, SST, GED, plan d'actions).
-  // Lecture seule, simples comptages ; tables garanties par les migrations 132→140.
-  const scalar = async (sql, params) => (await one(sql, params)).n;
+  // ── Volet HYGIÈNE (inspections) — indicateurs complets ───────────────────────────────────────
+  const fHyFlux = cond(filters, '', { date: true });
+  const fHyFluxI = cond(filters, 'i', { date: true });
+  const fHyEtat = cond(filters, '', { date: false });
+  const fHyEtatI = cond(filters, 'i', { date: false });
+  const hygiene = {
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_inspections ${fHyFlux.where ? 'WHERE ' + fHyFlux.where : ''}`, fHyFlux.params),
+    parConformite: await countBy('qhse_inspections', 'conformite', fHyFlux),
+    parStatut: await countBy('qhse_inspections', 'statut', fHyFlux),
+    brouillons: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_inspections ${whereOf(`statut = 'brouillon'`, fHyEtat)}`, fHyEtat.params),
+    // Conformité par type d'inspection (sur la période).
+    parType: await all(
+      `SELECT COALESCE(it.libelle, '—') AS type, COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE i.conformite = 'conforme')::int AS conformes,
+              COUNT(*) FILTER (WHERE i.conformite = 'non_conforme')::int AS non_conformes
+         FROM qhse_inspections i LEFT JOIN qhse_inspection_types it ON it.id = i.inspection_type_id
+        ${fHyFluxI.where ? 'WHERE ' + fHyFluxI.where : ''}
+        GROUP BY it.libelle ORDER BY total DESC`, fHyFluxI.params),
+    // Conformité par zone (sur la période).
+    parZone: await all(
+      `SELECT COALESCE(NULLIF(i.zone, ''), '—') AS zone, COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE i.conformite = 'conforme')::int AS conformes,
+              COUNT(*) FILTER (WHERE i.conformite = 'non_conforme')::int AS non_conformes
+         FROM qhse_inspections i ${fHyFluxI.where ? 'WHERE ' + fHyFluxI.where : ''}
+        GROUP BY NULLIF(i.zone, '') ORDER BY total DESC LIMIT 12`, fHyFluxI.params),
+    // Dernières inspections non conformes (état).
+    nonConformes: await all(
+      `SELECT i.id, i.date_inspection::text AS date_inspection, i.zone, it.libelle AS type_libelle, bu.nom AS bu_nom, e.code AS entite
+         FROM qhse_inspections i
+         LEFT JOIN qhse_inspection_types it ON it.id = i.inspection_type_id
+         LEFT JOIN business_units bu ON bu.id = i.business_unit_id
+         LEFT JOIN entities e ON e.id = i.entity_id
+        ${whereOf(`i.conformite = 'non_conforme'`, fHyEtatI)}
+        ORDER BY i.date_inspection DESC NULLS LAST, i.id DESC LIMIT 20`, fHyEtatI.params),
+  };
 
+  // ── Autres modules (réclamations, audits, métrologie, SST, GED, actions) ─────────────────────
+  const fFlux = cond(filters, '', { date: true });
+  const fEtat = cond(filters, '', { date: false });
   const complaints = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_complaints'),
-    ouvertes: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_complaints WHERE statut <> 'cloturee'`),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_complaints ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
+    ouvertes: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_complaints ${whereOf(`statut <> 'cloturee'`, fEtat)}`, fEtat.params),
   };
   const audits = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_audits'),
-    planifies: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_audits WHERE statut = 'planifie'`),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_audits ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
+    planifies: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_audits ${whereOf(`statut = 'planifie'`, fEtat)}`, fEtat.params),
   };
   const metrologie = {
-    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_equipment WHERE statut = 'en_service'`),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_equipment ${whereOf(`statut = 'en_service'`, fEtat)}`, fEtat.params),
     aVerifier: await scalar(
-      `SELECT COUNT(*)::int AS n FROM qhse_equipment
-        WHERE statut = 'en_service' AND prochaine_verif IS NOT NULL AND prochaine_verif < CURRENT_DATE`),
+      `SELECT COUNT(*)::int AS n FROM qhse_equipment ${whereOf(`statut = 'en_service' AND prochaine_verif IS NOT NULL AND prochaine_verif < CURRENT_DATE`, fEtat)}`, fEtat.params),
   };
   const sstRisks = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_sst_risks'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_sst_risks ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
     eleveCritique: await scalar(
-      `SELECT COUNT(*)::int AS n FROM qhse_sst_risks WHERE statut = 'ouvert' AND niveau IN ('eleve', 'critique')`),
-    parNiveau: await countBy('qhse_sst_risks', 'niveau', `statut = 'ouvert'`),
+      `SELECT COUNT(*)::int AS n FROM qhse_sst_risks ${whereOf(`statut = 'ouvert' AND niveau IN ('eleve', 'critique')`, fEtat)}`, fEtat.params),
+    parNiveau: await countBy('qhse_sst_risks', 'niveau', cond(filters, '', { date: false }).where
+      ? { where: `statut = 'ouvert' AND ` + cond(filters, '', { date: false }).where, params: cond(filters, '', { date: false }).params }
+      : { where: `statut = 'ouvert'`, params: [] }),
   };
   const sstAccidents = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_sst_accidents'),
-    avecArret: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_sst_accidents WHERE type_evenement = 'accident_arret'`),
-    parType: await countBy('qhse_sst_accidents', 'type_evenement'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_sst_accidents ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
+    avecArret: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_sst_accidents ${whereOf(`type_evenement = 'accident_arret'`, fEtat)}`, fEtat.params),
+    parType: await countBy('qhse_sst_accidents', 'type_evenement', fFlux),
   };
-  // Indicateurs de sinistralité (TF/TG) de l'année en cours.
+  // TF/TG : indice annuel de sinistralité (société), non filtré par entité/BU pour l'instant.
   const sstIndicateurs = await require('./qhse.sst_accidents.service').indicators(new Date().getFullYear());
   const documents = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_documents'),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_documents ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
     aReviser: await scalar(
-      `SELECT COUNT(*)::int AS n FROM qhse_documents
-        WHERE statut = 'en_vigueur' AND date_revision IS NOT NULL AND date_revision < CURRENT_DATE`),
+      `SELECT COUNT(*)::int AS n FROM qhse_documents ${whereOf(`statut = 'en_vigueur' AND date_revision IS NOT NULL AND date_revision < CURRENT_DATE`, fEtat)}`, fEtat.params),
   };
   const actions = {
-    total: await scalar('SELECT COUNT(*)::int AS n FROM qhse_actions'),
-    ouvertes: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_actions WHERE statut IN ('a_faire', 'en_cours')`),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_actions ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
+    ouvertes: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_actions ${whereOf(`statut IN ('a_faire', 'en_cours')`, fEtat)}`, fEtat.params),
     enRetard: await scalar(
-      `SELECT COUNT(*)::int AS n FROM qhse_actions
-        WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE`),
+      `SELECT COUNT(*)::int AS n FROM qhse_actions ${whereOf(`statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE`, fEtat)}`, fEtat.params),
   };
-  // Listes de suivi des nouveaux modules.
+
+  // Listes de suivi (état) — filtrées entité/BU.
+  const fEq = cond(filters, '', { date: false });
   const equipementsAVerifier = await all(
     `SELECT id, code, libelle, prochaine_verif FROM qhse_equipment
-      WHERE statut = 'en_service' AND prochaine_verif IS NOT NULL AND prochaine_verif < CURRENT_DATE
-      ORDER BY prochaine_verif LIMIT 20`);
+      ${whereOf(`statut = 'en_service' AND prochaine_verif IS NOT NULL AND prochaine_verif < CURRENT_DATE`, fEq)}
+      ORDER BY prochaine_verif LIMIT 20`, fEq.params);
+  const fAct = cond(filters, 'a', { date: false });
   const actionsRetard = await all(
     `SELECT a.id, a.numero, a.description, a.responsable, a.echeance, a.origine, bu.nom AS bu_nom
        FROM qhse_actions a LEFT JOIN business_units bu ON bu.id = a.business_unit_id
-      WHERE a.statut IN ('a_faire', 'en_cours') AND a.echeance IS NOT NULL AND a.echeance < CURRENT_DATE
-      ORDER BY a.echeance LIMIT 20`);
+      ${whereOf(`a.statut IN ('a_faire', 'en_cours') AND a.echeance IS NOT NULL AND a.echeance < CURRENT_DATE`, fAct)}
+      ORDER BY a.echeance LIMIT 20`, fAct.params);
+  const fDoc = cond(filters, '', { date: false });
   const documentsAReviser = await all(
     `SELECT id, reference, titre, version, date_revision FROM qhse_documents
-      WHERE statut = 'en_vigueur' AND date_revision IS NOT NULL AND date_revision < CURRENT_DATE
-      ORDER BY date_revision LIMIT 20`);
+      ${whereOf(`statut = 'en_vigueur' AND date_revision IS NOT NULL AND date_revision < CURRENT_DATE`, fDoc)}
+      ORDER BY date_revision LIMIT 20`, fDoc.params);
 
-  // Tendance sur 6 mois (mois vides inclus) : volume d'analyses, dont non conformes, et NC ouvertes.
+  // ── Tendance 6 mois (mois vides inclus) : volumes par domaine + hygiène ──────────────────────
+  const scope = teamScope(filters);
   const tendance = await all(
     `SELECT to_char(m, 'YYYY-MM') AS mois,
        (SELECT COUNT(*)::int FROM qhse_analyses a
-          WHERE date_trunc('month', a.created_at)::date = m::date) AS analyses,
+          WHERE date_trunc('month', a.created_at)::date = m::date${scope.frag('a', { hasBu: false })}) AS analyses,
        (SELECT COUNT(*)::int FROM qhse_analyses a
-          WHERE date_trunc('month', a.created_at)::date = m::date AND a.conformite = 'non_conforme') AS analyses_nc,
+          WHERE date_trunc('month', a.created_at)::date = m::date AND a.conformite = 'non_conforme'${scope.frag('a', { hasBu: false })}) AS analyses_nc,
        (SELECT COUNT(*)::int FROM qhse_nonconformities n
-          WHERE date_trunc('month', n.created_at)::date = m::date) AS nc,
+          WHERE date_trunc('month', n.created_at)::date = m::date${scope.frag('n')}) AS nc,
        (SELECT COUNT(*)::int FROM qhse_production_controls c
-          WHERE date_trunc('month', c.created_at)::date = m::date) AS production,
-       (SELECT COUNT(*)::int FROM qhse_shipment_controls c
-          WHERE date_trunc('month', c.created_at)::date = m::date) AS expeditions
+          WHERE date_trunc('month', c.created_at)::date = m::date${scope.frag('c')}) AS production,
+       (SELECT COUNT(*)::int FROM qhse_shipment_controls s
+          WHERE date_trunc('month', s.created_at)::date = m::date${scope.frag('s')}) AS expeditions,
+       (SELECT COUNT(*)::int FROM qhse_inspections i
+          WHERE date_trunc('month', i.created_at)::date = m::date${scope.frag('i')}) AS inspections
      FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '5 months',
                           date_trunc('month', CURRENT_DATE), interval '1 month') AS m
-     ORDER BY m`);
+     ORDER BY m`, scope.params);
 
   return {
-    analyses, production, expeditions, nc, capaRetard, ncOuvertes, lots, tendance,
+    filters: {
+      from: filters.from || null, to: filters.to || null,
+      entityId: filters.entityId || null, businessUnitId: filters.businessUnitId || null,
+    },
+    analyses, production, expeditions, nc, capaRetard, ncOuvertes, lots, hygiene, tendance,
     complaints, audits, metrologie, sstRisks, sstAccidents, sstIndicateurs, documents, actions,
     equipementsAVerifier, actionsRetard, documentsAReviser,
   };

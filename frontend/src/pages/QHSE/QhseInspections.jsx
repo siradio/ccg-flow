@@ -5,7 +5,7 @@ import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { date_inspection: '', inspection_type_id: '', zone: '', business_unit_id: '', responsable: '' };
+const EMPTY = { date_inspection: '', inspection_type_id: '', zone: '', business_unit_id: '', entity_id: '', responsable: '' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 
 export default function QhseInspections() {
@@ -15,6 +15,7 @@ export default function QhseInspections() {
   const [list, setList] = useState([]);
   const [types, setTypes] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -24,6 +25,7 @@ export default function QhseInspections() {
     load();
     client.get('/qhse/referentials/inspection-types').then(r => setTypes(r.data.filter(x => x.actif))).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -52,6 +54,7 @@ export default function QhseInspections() {
             </div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <label className="field" style={{ flex: '1 1 180px' }}>{t('qhse.hyg.zone')}<input value={f.zone} onChange={e => set('zone', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}<select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
               <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}><option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
               <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.hyg.responsable')}<input value={f.responsable} onChange={e => set('responsable', e.target.value)} /></label>
             </div>
@@ -63,7 +66,7 @@ export default function QhseInspections() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>{t('qhse.hyg.date')}</th><th>{t('qhse.hyg.type')}</th><th>{t('qhse.hyg.zone')}</th><th>BU</th>
+            <th>{t('qhse.hyg.date')}</th><th>{t('qhse.hyg.type')}</th><th>{t('qhse.hyg.zone')}</th><th>{t('qhse.dash.entite')}</th><th>BU</th>
             <th>{t('qhse.ana.conformite')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -72,13 +75,14 @@ export default function QhseInspections() {
                 <td>{dstr(i.date_inspection) || '—'}</td>
                 <td>{i.type_libelle || '—'}</td>
                 <td>{i.zone || '—'}</td>
+                <td>{i.entite_code || '—'}</td>
                 <td>{i.bu_nom || '—'}</td>
                 <td>{i.conformite ? t('qhse.conf.' + i.conformite) : '—'}</td>
                 <td>{t('qhse.inspstatut.' + i.statut)}</td>
                 <td><Link to={`/qhse/inspections/${i.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.hyg.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.hyg.none')}</td></tr>}
           </tbody>
         </table>
       </div>

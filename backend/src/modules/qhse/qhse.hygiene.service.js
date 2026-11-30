@@ -7,10 +7,11 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 
 async function listInspections() {
   return all(
-    `SELECT i.*, it.libelle AS type_libelle, bu.nom AS bu_nom
+    `SELECT i.*, it.libelle AS type_libelle, bu.nom AS bu_nom, e.code AS entite_code
        FROM qhse_inspections i
        LEFT JOIN qhse_inspection_types it ON it.id = i.inspection_type_id
        LEFT JOIN business_units bu ON bu.id = i.business_unit_id
+       LEFT JOIN entities e ON e.id = i.entity_id
       ORDER BY i.date_inspection DESC NULLS LAST, i.id DESC`
   );
 }
@@ -18,19 +19,20 @@ async function listInspections() {
 async function createInspection(user, b) {
   if (!b.inspection_type_id) throw httpError(400, 'Type d\'inspection requis.');
   return one(
-    `INSERT INTO qhse_inspections (date_inspection, inspection_type_id, zone, business_unit_id, responsable, commentaire, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    `INSERT INTO qhse_inspections (date_inspection, inspection_type_id, zone, business_unit_id, entity_id, responsable, commentaire, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [b.date_inspection || null, Number(b.inspection_type_id), b.zone || null, b.business_unit_id || null,
-      b.responsable || null, b.commentaire || null, user.id]
+      b.entity_id || null, b.responsable || null, b.commentaire || null, user.id]
   );
 }
 
 async function getInspectionDetail(id) {
   const i = await one(
-    `SELECT i.*, it.libelle AS type_libelle, bu.nom AS bu_nom
+    `SELECT i.*, it.libelle AS type_libelle, bu.nom AS bu_nom, e.code AS entite_code
        FROM qhse_inspections i
        LEFT JOIN qhse_inspection_types it ON it.id = i.inspection_type_id
        LEFT JOIN business_units bu ON bu.id = i.business_unit_id
+       LEFT JOIN entities e ON e.id = i.entity_id
       WHERE i.id = $1`, [id]);
   if (!i) return null;
   const criteria = await all('SELECT * FROM qhse_inspection_criteria WHERE inspection_type_id = $1 AND actif = true ORDER BY ordre, id', [i.inspection_type_id]);
@@ -43,8 +45,8 @@ async function updateInspection(user, id, b) {
   if (!i) throw httpError(404, 'Inspection introuvable.');
   if (i.statut === 'cloture') throw httpError(409, 'Inspection clôturée : non modifiable.');
   await run(
-    `UPDATE qhse_inspections SET date_inspection=$1, zone=$2, business_unit_id=$3, responsable=$4, commentaire=$5, updated_at=now() WHERE id=$6`,
-    [b.date_inspection || null, b.zone || null, b.business_unit_id || null, b.responsable || null, b.commentaire || null, id]
+    `UPDATE qhse_inspections SET date_inspection=$1, zone=$2, business_unit_id=$3, entity_id=$4, responsable=$5, commentaire=$6, updated_at=now() WHERE id=$7`,
+    [b.date_inspection || null, b.zone || null, b.business_unit_id || null, b.entity_id || null, b.responsable || null, b.commentaire || null, id]
   );
   return getInspectionDetail(id);
 }
