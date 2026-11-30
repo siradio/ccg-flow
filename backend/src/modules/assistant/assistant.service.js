@@ -283,17 +283,21 @@ async function searchFaq(query, limit = 3) {
     .sort((a, b) => b.score - a.score || b.coverage - a.coverage);
 
   // Les fiches « équipe » (présentations de personnes ou de l'assistant, module_key = 'equipe')
-  // ne s'affichent QUE si elles constituent la meilleure réponse à la question posée. On ne les
-  // ajoute jamais en appoint derrière la réponse d'un autre sujet (sinon une question RH ferait
-  // apparaître la présentation de la DRH juste après la vraie réponse). On garde donc uniquement
-  // les résultats du même « type » que le meilleur (équipe vs reste).
+  // ne s'affichent QUE si elles constituent la meilleure réponse à la question posée :
+  //  • jamais en appoint derrière la réponse d'un autre sujet (sinon une question RH ferait
+  //    apparaître la présentation de la DRH juste après la vraie réponse) ;
+  //  • et quand le meilleur résultat EST une présentation, on ne renvoie QUE cette fiche-là : une
+  //    question sur une personne ne doit pas lister d'autres personnes (ex. « qui est Djenabou
+  //    Diallo » ne doit pas aussi afficher Siradio Diallo à cause du nom de famille commun).
   let picked = ranked;
+  let max = limit;
   if (ranked.length) {
     const topIsTeam = ranked[0].r.module_key === 'equipe';
     picked = ranked.filter(x => (x.r.module_key === 'equipe') === topIsTeam);
+    if (topIsTeam) max = 1;
   }
   const scored = picked
-    .slice(0, limit)
+    .slice(0, max)
     .map(x => ({ id: x.r.id, question: x.r.question, reponse: x.r.reponse, lien: x.r.lien, module_key: x.r.module_key, score: x.score }));
 
   // Repli : aucune entrée FAQ, mais un module est clairement visé → vue d'ensemble du module.
