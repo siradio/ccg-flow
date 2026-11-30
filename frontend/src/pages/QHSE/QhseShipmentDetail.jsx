@@ -56,6 +56,7 @@ export default function QhseShipmentDetail() {
       <div className="card" style={{ maxWidth: 680, marginBottom: 14 }}>
         <div className="kv"><b>{t('qhse.prod.date')}</b><span>{c.date_controle || '—'}</span></div>
         <div className="kv"><b>{t('qhse.exp.destination')}</b><span>{c.destination || '—'}</span></div>
+        <div className="kv"><b>{t('qhse.dash.entite')}</b><span>{c.entite_code || '—'}</span></div>
         <div className="kv"><b>{t('qhse.exp.transporteur')}</b><span>{c.transporteur || '—'}{c.vehicule ? ` · ${c.vehicule}` : ''}</span></div>
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{c.product_nom || '—'}{c.numero_lot ? ` · ${c.numero_lot}` : ''}</span></div>
         <div className="kv"><b>{t('qhse.ana.verdict')}</b><span><ConfBadge value={c.conformite} t={t} /> <span className="muted">· {t('qhse.status.' + c.statut)}</span></span></div>

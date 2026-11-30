@@ -54,6 +54,7 @@ export default function QhseAnalyseDetail() {
       <div style={{ marginBottom: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
         <span>{t('qhse.ana.verdict')} : <ConfBadge value={a.conformite} t={t} /></span>
         <span className="muted">{t('qhse.status.' + a.statut)}</span>
+        {a.sample?.entite_code ? <span className="muted">· {a.sample.entite_code}</span> : null}
       </div>
 
       {err && <div className="alert alert-danger" style={{ maxWidth: 680 }}>{err}</div>}
