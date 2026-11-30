@@ -51,6 +51,8 @@ export default function QhseInspectionDetail() {
         <span className="muted">{t('qhse.inspstatut.' + i.statut)}</span>
         {i.conformite && <span className="muted"> · {t('qhse.ana.conformite')} : {t('qhse.conf.' + i.conformite)}</span>}
         {i.zone ? <span className="muted"> · {i.zone}</span> : null}
+        {i.entite_code ? <span className="muted"> · {i.entite_code}</span> : null}
+        {i.bu_nom ? <span className="muted"> · {i.bu_nom}</span> : null}
       </div>
       {err && <div className="alert alert-danger" style={{ maxWidth: 760 }}>{err}</div>}
       {msg && <div className="alert" style={{ maxWidth: 760 }}>{msg}</div>}
