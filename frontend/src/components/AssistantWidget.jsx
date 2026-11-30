@@ -19,6 +19,18 @@ function writeLastSeen(id) {
   try { localStorage.setItem(NEWS_READ_KEY, String(id)); } catch { /* stockage indispo */ }
 }
 
+// Transforme les URL http(s) d'une réponse FAQ en liens externes cliquables (le reste reste du
+// texte brut). Utile pour une fiche qui pointe vers un profil/ressource hors de l'application.
+function renderWithLinks(text) {
+  const s = String(text || '');
+  const parts = s.split(/(https?:\/\/[^\s]+)/g); // le groupe capturant garde les URL dans le tableau
+  return parts.map((part, i) => (
+    /^https?:\/\//.test(part)
+      ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="assistant-extlink">{part}</a>
+      : part
+  ));
+}
+
 // Mot de rôle selon le genre choisi pour le personnage.
 function roleWord(gender, t) {
   if (gender === 'fille') return t('assistant.role.fille');
@@ -208,7 +220,7 @@ export default function AssistantWidget() {
                         {m.items && m.items.map((it, j) => (
                           <div key={it.id} style={{ marginTop: j ? 10 : 0 }}>
                             <div className="qa-q">{it.question}</div>
-                            <div>{it.reponse}</div>
+                            <div>{renderWithLinks(it.reponse)}</div>
                             {it.lien && <button type="button" className="assistant-link" onClick={() => go(it.lien)}>{t('assistant.ask.openScreen')} →</button>}
                           </div>
                         ))}
