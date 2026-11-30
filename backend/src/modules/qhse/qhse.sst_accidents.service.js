@@ -7,18 +7,19 @@ const STATUTS = ['declare', 'enquete', 'cloture'];
 
 async function listAccidents() {
   return all(
-    `SELECT a.*, bu.nom AS bu_nom,
+    `SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_sst_accident_actions x WHERE x.accident_id = a.id AND x.statut <> 'faite') AS nb_actions_ouvertes
        FROM qhse_sst_accidents a LEFT JOIN business_units bu ON bu.id = a.business_unit_id
+       LEFT JOIN entities ent ON ent.id = a.entity_id
       ORDER BY a.date_evenement DESC NULLS LAST, a.id DESC`
   );
 }
 
 async function createAccident(user, b) {
   const a = await one(
-    `INSERT INTO qhse_sst_accidents (date_evenement, type_evenement, business_unit_id, unite_travail, lieu, description, jours_perdus, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null,
+    `INSERT INTO qhse_sst_accidents (date_evenement, type_evenement, business_unit_id, entity_id, unite_travail, lieu, description, jours_perdus, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null, b.entity_id || null,
       b.unite_travail || null, b.lieu || null, b.description || null,
       b.jours_perdus === '' || b.jours_perdus == null ? null : Number(b.jours_perdus), user.id]
   );
@@ -28,7 +29,7 @@ async function createAccident(user, b) {
 }
 
 async function getAccidentDetail(id) {
-  const a = await one(`SELECT a.*, bu.nom AS bu_nom FROM qhse_sst_accidents a LEFT JOIN business_units bu ON bu.id = a.business_unit_id WHERE a.id = $1`, [id]);
+  const a = await one(`SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code FROM qhse_sst_accidents a LEFT JOIN business_units bu ON bu.id = a.business_unit_id LEFT JOIN entities ent ON ent.id = a.entity_id WHERE a.id = $1`, [id]);
   if (!a) return null;
   const actions = await all('SELECT * FROM qhse_sst_accident_actions WHERE accident_id = $1 ORDER BY ordre, id', [id]);
   return { ...a, actions };
@@ -40,9 +41,9 @@ async function updateAccident(user, id, b) {
   if (a.statut === 'cloture') throw httpError(409, 'Événement clôturé : non modifiable.');
   const statut = b.statut && STATUTS.includes(b.statut) && b.statut !== 'cloture' ? b.statut : a.statut;
   await run(
-    `UPDATE qhse_sst_accidents SET date_evenement=$1, type_evenement=$2, business_unit_id=$3, unite_travail=$4,
-            lieu=$5, description=$6, jours_perdus=$7, enquete=$8, causes=$9, statut=$10, updated_at=now() WHERE id=$11`,
-    [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null, b.unite_travail || null,
+    `UPDATE qhse_sst_accidents SET date_evenement=$1, type_evenement=$2, business_unit_id=$3, entity_id=$4, unite_travail=$5,
+            lieu=$6, description=$7, jours_perdus=$8, enquete=$9, causes=$10, statut=$11, updated_at=now() WHERE id=$12`,
+    [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null, b.entity_id || null, b.unite_travail || null,
       b.lieu || null, b.description || null, b.jours_perdus === '' || b.jours_perdus == null ? null : Number(b.jours_perdus),
       b.enquete || null, b.causes || null, statut, id]
   );

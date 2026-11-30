@@ -9,11 +9,12 @@ const numOrNull = v => (v === '' || v == null ? null : v);
 
 async function listControls() {
   return all(
-    `SELECT c.*, p.designation AS product_nom, bu.nom AS bu_nom,
+    `SELECT c.*, p.designation AS product_nom, bu.nom AS bu_nom, ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_shipment_checks k WHERE k.control_id = c.id) AS nb_checks
        FROM qhse_shipment_controls c
        LEFT JOIN products p ON p.id = c.product_id
        LEFT JOIN business_units bu ON bu.id = c.business_unit_id
+       LEFT JOIN entities ent ON ent.id = c.entity_id
       ORDER BY c.date_controle DESC NULLS LAST, c.created_at DESC`
   );
 }
@@ -21,9 +22,9 @@ async function listControls() {
 async function createControl(user, b) {
   const c = await one(
     `INSERT INTO qhse_shipment_controls
-       (date_controle, business_unit_id, destination, transporteur, vehicule, product_id, numero_lot, responsable, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [b.date_controle || null, b.business_unit_id || null, b.destination || null, b.transporteur || null,
+       (date_controle, business_unit_id, entity_id, destination, transporteur, vehicule, product_id, numero_lot, responsable, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [b.date_controle || null, b.business_unit_id || null, b.entity_id || null, b.destination || null, b.transporteur || null,
       b.vehicule || null, b.product_id || null, b.numero_lot || null, b.responsable || null, user.id]
   );
   const numero = 'EXP-' + String(c.id).padStart(5, '0');
@@ -33,10 +34,11 @@ async function createControl(user, b) {
 
 async function getControlDetail(id) {
   const control = await one(
-    `SELECT c.*, p.designation AS product_nom, bu.nom AS bu_nom
+    `SELECT c.*, p.designation AS product_nom, bu.nom AS bu_nom, ent.code AS entite_code
        FROM qhse_shipment_controls c
        LEFT JOIN products p ON p.id = c.product_id
        LEFT JOIN business_units bu ON bu.id = c.business_unit_id
+       LEFT JOIN entities ent ON ent.id = c.entity_id
       WHERE c.id = $1`, [id]);
   if (!control) return null;
   const checks = await all(

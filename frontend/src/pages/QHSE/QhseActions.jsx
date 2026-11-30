@@ -12,7 +12,7 @@ const TYPES = ['corrective', 'preventive', 'amelioration'];
 const STATUTS = ['a_faire', 'en_cours', 'faite', 'annulee'];
 const EFFICACITES = ['non_evaluee', 'efficace', 'inefficace'];
 const EMPTY = {
-  origine: 'autre', reference_origine: '', domaine: 'transverse', business_unit_id: '', type_action: 'corrective',
+  origine: 'autre', reference_origine: '', domaine: 'transverse', business_unit_id: '', entity_id: '', type_action: 'corrective',
   description: '', responsable: '', echeance: '', statut: 'a_faire', date_realisation: '', efficacite: 'non_evaluee', observations: '',
 };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
@@ -32,6 +32,7 @@ export default function QhseActions() {
   const [list, setList] = useState([]);
   const [sum, setSum] = useState(null);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [editing, setEditing] = useState(null);
   const [fStatut, setFStatut] = useState('');
   const [fOrigine, setFOrigine] = useState('');
@@ -40,7 +41,7 @@ export default function QhseActions() {
     client.get('/qhse/actions').then(r => setList(r.data)).catch(() => {});
     client.get('/qhse/actions/summary').then(r => setSum(r.data)).catch(() => {});
   };
-  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
 
   async function remove(id) {
     if (!(await confirm(t('qhse.act.deleteConfirm'), { danger: true }))) return;
@@ -79,7 +80,7 @@ export default function QhseActions() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>N°</th><th>{t('qhse.act.origine')}</th><th>{t('qhse.act.description')}</th><th>{t('qhse.act.type')}</th>
+            <th>N°</th><th>{t('qhse.act.origine')}</th><th>{t('qhse.act.description')}</th><th>{t('qhse.act.type')}</th><th>{t('qhse.dash.entite')}</th>
             <th>{t('qhse.nc.responsable')}</th><th>{t('qhse.nc.echeance')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -89,6 +90,7 @@ export default function QhseActions() {
                 <td>{t('qhse.actorig.' + a.origine)}{a.reference_origine ? <span className="muted"> · {a.reference_origine}</span> : ''}</td>
                 <td>{a.description}</td>
                 <td>{t('qhse.acttype.' + a.type_action)}</td>
+                <td>{a.entite_code || '—'}</td>
                 <td>{a.responsable || '—'}</td>
                 <td>{dstr(a.echeance) || '—'}{a.en_retard && <span className="badge" style={{ marginLeft: 6, background: 'var(--status-red-bg)', color: 'var(--status-red-fg)' }}>{t('qhse.act.retard')}</span>}</td>
                 <td><StatutBadge statut={a.statut} t={t} /></td>
@@ -98,12 +100,12 @@ export default function QhseActions() {
                 </td>
               </tr>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.act.none')}</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.act.none')}</td></tr>}
           </tbody>
         </table>
       </div>
 
-      {editing && <Editor initial={editing} bus={bus} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
 }
@@ -122,7 +124,7 @@ function StatutBadge({ statut, t }) {
   return <span className="badge" style={{ background: c.bg, color: c.fg }}>{t('qhse.actstatut2.' + statut)}</span>;
 }
 
-function Editor({ initial, bus, onClose, onSaved }) {
+function Editor({ initial, bus, entities, onClose, onSaved }) {
   const { t } = useI18n();
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -148,6 +150,7 @@ function Editor({ initial, bus, onClose, onSaved }) {
           <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.act.reference')}<input value={f.reference_origine} onChange={e => set('reference_origine', e.target.value)} placeholder="AUD-00012, REC-00007…" /></label>
           <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.doc.domaine')}<select value={f.domaine || ''} onChange={e => set('domaine', e.target.value)}><option value="">—</option>{DOMAINES.map(d => <option key={d} value={d}>{t('qhse.docdom.' + d)}</option>)}</select></label>
           <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={f.business_unit_id || ''} onChange={e => set('business_unit_id', e.target.value)}><option value="">{t('qhse.doc.transverse')}</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+          <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}<select value={f.entity_id || ''} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
         </div>
         <label className="field">{t('qhse.act.description')} *<textarea rows={2} value={f.description} onChange={e => set('description', e.target.value)} /></label>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

@@ -7,21 +7,22 @@ const STATUTS = ['planifie', 'realise', 'cloture'];
 
 async function listAudits() {
   return all(
-    `SELECT a.*, bu.nom AS bu_nom,
+    `SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_audit_findings f WHERE f.audit_id = a.id AND f.type_constat = 'non_conformite') AS nb_nc,
             (SELECT COUNT(*)::int FROM qhse_audit_findings f WHERE f.audit_id = a.id) AS nb_constats
        FROM qhse_audits a
        LEFT JOIN business_units bu ON bu.id = a.business_unit_id
+       LEFT JOIN entities ent ON ent.id = a.entity_id
       ORDER BY a.date_audit DESC NULLS LAST, a.id DESC`
   );
 }
 
 async function createAudit(user, b) {
   const a = await one(
-    `INSERT INTO qhse_audits (date_audit, type_audit, perimetre, auditeur, referentiel, business_unit_id, synthese, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    `INSERT INTO qhse_audits (date_audit, type_audit, perimetre, auditeur, referentiel, business_unit_id, entity_id, synthese, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [b.date_audit || null, b.type_audit || null, b.perimetre || null, b.auditeur || null,
-      b.referentiel || null, b.business_unit_id || null, b.synthese || null, user.id]
+      b.referentiel || null, b.business_unit_id || null, b.entity_id || null, b.synthese || null, user.id]
   );
   const numero = 'AUD-' + String(a.id).padStart(5, '0');
   await run('UPDATE qhse_audits SET numero = $1 WHERE id = $2', [numero, a.id]);
@@ -29,7 +30,7 @@ async function createAudit(user, b) {
 }
 
 async function getAuditDetail(id) {
-  const a = await one(`SELECT a.*, bu.nom AS bu_nom FROM qhse_audits a LEFT JOIN business_units bu ON bu.id = a.business_unit_id WHERE a.id = $1`, [id]);
+  const a = await one(`SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code FROM qhse_audits a LEFT JOIN business_units bu ON bu.id = a.business_unit_id LEFT JOIN entities ent ON ent.id = a.entity_id WHERE a.id = $1`, [id]);
   if (!a) return null;
   const findings = await all('SELECT * FROM qhse_audit_findings WHERE audit_id = $1 ORDER BY ordre, id', [id]);
   return { ...a, findings };
@@ -42,9 +43,9 @@ async function updateAudit(user, id, b) {
   const statut = b.statut && STATUTS.includes(b.statut) && b.statut !== 'cloture' ? b.statut : a.statut;
   await run(
     `UPDATE qhse_audits SET date_audit=$1, type_audit=$2, perimetre=$3, auditeur=$4, referentiel=$5,
-            business_unit_id=$6, synthese=$7, statut=$8, updated_at=now() WHERE id=$9`,
+            business_unit_id=$6, entity_id=$7, synthese=$8, statut=$9, updated_at=now() WHERE id=$10`,
     [b.date_audit || null, b.type_audit || null, b.perimetre || null, b.auditeur || null,
-      b.referentiel || null, b.business_unit_id || null, b.synthese || null, statut, id]
+      b.referentiel || null, b.business_unit_id || null, b.entity_id || null, b.synthese || null, statut, id]
   );
   return getAuditDetail(id);
 }

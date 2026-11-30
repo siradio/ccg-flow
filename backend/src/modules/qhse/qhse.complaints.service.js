@@ -7,13 +7,14 @@ const STATUTS = ['ouverte', 'investigation', 'reponse', 'cloturee'];
 
 async function listComplaints() {
   return all(
-    `SELECT c.*, sv.libelle AS severity_libelle, p.designation AS product_nom, bu.nom AS bu_nom,
+    `SELECT c.*, sv.libelle AS severity_libelle, p.designation AS product_nom, bu.nom AS bu_nom, ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_complaint_actions a WHERE a.complaint_id = c.id) AS nb_actions,
             (SELECT COUNT(*)::int FROM qhse_complaint_actions a WHERE a.complaint_id = c.id AND a.statut <> 'faite') AS nb_actions_ouvertes
        FROM qhse_complaints c
        LEFT JOIN qhse_nc_severities sv ON sv.id = c.severity_id
        LEFT JOIN products p ON p.id = c.product_id
        LEFT JOIN business_units bu ON bu.id = c.business_unit_id
+       LEFT JOIN entities ent ON ent.id = c.entity_id
       ORDER BY c.date_reclamation DESC NULLS LAST, c.id DESC`
   );
 }
@@ -21,11 +22,11 @@ async function listComplaints() {
 async function createComplaint(user, b) {
   const c = await one(
     `INSERT INTO qhse_complaints
-       (date_reclamation, client, canal, type_reclamation, severity_id, business_unit_id, product_id,
+       (date_reclamation, client, canal, type_reclamation, severity_id, business_unit_id, entity_id, product_id,
         format_id, numero_lot, quantite_concernee, description, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
     [b.date_reclamation || null, b.client || null, b.canal || null, b.type_reclamation || null,
-      b.severity_id || null, b.business_unit_id || null, b.product_id || null, b.format_id || null,
+      b.severity_id || null, b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null,
       b.numero_lot || null, b.quantite_concernee || null, b.description || null, user.id]
   );
   const numero = 'REC-' + String(c.id).padStart(5, '0');
@@ -36,12 +37,13 @@ async function createComplaint(user, b) {
 async function getComplaintDetail(id) {
   const c = await one(
     `SELECT c.*, sv.libelle AS severity_libelle, p.designation AS product_nom, f.libelle AS format_libelle,
-            bu.nom AS bu_nom, n.numero AS nc_numero
+            bu.nom AS bu_nom, ent.code AS entite_code, n.numero AS nc_numero
        FROM qhse_complaints c
        LEFT JOIN qhse_nc_severities sv ON sv.id = c.severity_id
        LEFT JOIN products p ON p.id = c.product_id
        LEFT JOIN qhse_formats f ON f.id = c.format_id
        LEFT JOIN business_units bu ON bu.id = c.business_unit_id
+       LEFT JOIN entities ent ON ent.id = c.entity_id
        LEFT JOIN qhse_nonconformities n ON n.id = c.nc_id
       WHERE c.id = $1`, [id]);
   if (!c) return null;
@@ -57,11 +59,11 @@ async function updateComplaint(user, id, b) {
   await run(
     `UPDATE qhse_complaints SET
        date_reclamation = $1, client = $2, canal = $3, type_reclamation = $4, severity_id = $5,
-       business_unit_id = $6, product_id = $7, format_id = $8, numero_lot = $9, quantite_concernee = $10,
-       description = $11, investigation = $12, reponse_client = $13, nc_id = $14, statut = $15, updated_at = now()
-     WHERE id = $16`,
+       business_unit_id = $6, entity_id = $7, product_id = $8, format_id = $9, numero_lot = $10, quantite_concernee = $11,
+       description = $12, investigation = $13, reponse_client = $14, nc_id = $15, statut = $16, updated_at = now()
+     WHERE id = $17`,
     [b.date_reclamation || null, b.client || null, b.canal || null, b.type_reclamation || null,
-      b.severity_id || null, b.business_unit_id || null, b.product_id || null, b.format_id || null,
+      b.severity_id || null, b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null,
       b.numero_lot || null, b.quantite_concernee || null, b.description || null, b.investigation || null,
       b.reponse_client || null, b.nc_id || null, statut, id]
   );

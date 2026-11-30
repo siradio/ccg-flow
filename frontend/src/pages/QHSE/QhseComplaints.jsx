@@ -5,7 +5,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { date_reclamation: '', client: '', canal: '', type_reclamation: '', severity_id: '', business_unit_id: '', product_id: '', numero_lot: '', description: '' };
+const EMPTY = { date_reclamation: '', client: '', canal: '', type_reclamation: '', severity_id: '', business_unit_id: '', entity_id: '', product_id: '', numero_lot: '', description: '' };
 
 // Réclamations et retours clients (QUA-08) : liste + ouverture d'une fiche. Investigation, réponse,
 // actions et clôture dans l'écran détail.
@@ -15,6 +15,7 @@ export default function QhseComplaints() {
   const [severities, setSeverities] = useState([]);
   const [products, setProducts] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -25,6 +26,7 @@ export default function QhseComplaints() {
     client.get('/qhse/referentials/nc-severities').then(r => setSeverities(r.data)).catch(() => {});
     client.get('/products').then(r => setProducts(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -63,6 +65,10 @@ export default function QhseComplaints() {
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
                 </select></label>
+              <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}>
+                  <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
+                </select></label>
             </div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <label className="field" style={{ flex: '2 1 260px' }}>{t('qhse.ana.product')}
@@ -81,7 +87,7 @@ export default function QhseComplaints() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>N°</th><th>{t('qhse.cmp.date')}</th><th>{t('qhse.cmp.client')}</th><th>{t('qhse.ana.product')}</th>
+            <th>N°</th><th>{t('qhse.cmp.date')}</th><th>{t('qhse.cmp.client')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.product')}</th>
             <th>{t('qhse.nc.gravite')}</th><th>{t('qhse.nc.capa')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -90,6 +96,7 @@ export default function QhseComplaints() {
                 <td>{c.numero}</td>
                 <td>{c.date_reclamation || '—'}</td>
                 <td>{c.client || '—'}</td>
+                <td>{c.entite_code || '—'}</td>
                 <td>{c.product_nom || '—'}{c.numero_lot ? ` · ${c.numero_lot}` : ''}</td>
                 <td>{c.severity_libelle || '—'}</td>
                 <td>{c.nb_actions_ouvertes > 0 ? `${c.nb_actions_ouvertes}/${c.nb_actions}` : (c.nb_actions || 0)}</td>
@@ -97,7 +104,7 @@ export default function QhseComplaints() {
                 <td><Link to={`/qhse/reclamations/${c.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.cmp.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.cmp.none')}</td></tr>}
           </tbody>
         </table>
       </div>

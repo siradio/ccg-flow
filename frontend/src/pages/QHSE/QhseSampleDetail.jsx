@@ -34,6 +34,7 @@ export default function QhseSampleDetail() {
       <h1 className="page-title">{s.numero} — {s.product_nom || s.nature || ''}</h1>
       <div className="card" style={{ maxWidth: 680, marginBottom: 16 }}>
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{s.product_nom || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</span></div>
+        <div className="kv"><b>{t('qhse.dash.entite')}</b><span>{s.entite_code || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.lot')}</b><span>{s.numero_lot || '—'}</span></div>
         <div className="kv"><b>DP / DE</b><span>{s.dp || '—'} / {s.de || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.nature')}</b><span>{s.nature || '—'}</span></div>

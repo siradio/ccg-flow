@@ -10,7 +10,7 @@ const TYPES = ['politique', 'manuel', 'procedure', 'instruction', 'formulaire', 
 const DOMAINES = ['qualite', 'hygiene', 'securite', 'environnement', 'transverse'];
 const STATUTS = ['brouillon', 'en_vigueur', 'obsolete'];
 const EMPTY = {
-  reference: '', titre: '', type_document: 'procedure', domaine: 'qualite', business_unit_id: '',
+  reference: '', titre: '', type_document: 'procedure', domaine: 'qualite', business_unit_id: '', entity_id: '',
   version: '1', statut: 'brouillon', date_application: '', date_revision: '', redacteur: '',
   verificateur: '', approbateur: '', emplacement: '', diffusion: '', observations: '', motif_revision: '',
 };
@@ -30,12 +30,13 @@ export default function QhseDocuments() {
   const canDelete = hasSubModuleLevel(user, 'qhse.documents', 'edition');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [editing, setEditing] = useState(null);
   const [q, setQ] = useState('');
   const [fStatut, setFStatut] = useState('');
 
   const load = () => client.get('/qhse/documents').then(r => setList(r.data)).catch(() => {});
-  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
 
   async function remove(id) {
     if (!(await confirm(t('qhse.doc.deleteConfirm'), { danger: true }))) return;
@@ -72,7 +73,7 @@ export default function QhseDocuments() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>{t('qhse.doc.reference')}</th><th>{t('qhse.doc.titre')}</th><th>{t('qhse.doc.type')}</th>
+            <th>{t('qhse.doc.reference')}</th><th>{t('qhse.doc.titre')}</th><th>{t('qhse.doc.type')}</th><th>{t('qhse.dash.entite')}</th>
             <th>{t('qhse.doc.version')}</th><th>{t('qhse.doc.dateRevision')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -81,6 +82,7 @@ export default function QhseDocuments() {
                 <td>{d.reference || '—'}</td>
                 <td>{d.titre}{d.bu_nom ? <span className="muted"> · {d.bu_nom}</span> : ''}</td>
                 <td>{t('qhse.doctype.' + d.type_document)}</td>
+                <td>{d.entite_code || '—'}</td>
                 <td>{d.version}</td>
                 <td>{dstr(d.date_revision) || '—'}{d.a_reviser && <span className="badge" style={{ marginLeft: 6, background: 'var(--status-amber-bg,#fef3c7)', color: 'var(--status-amber-fg,#b45309)' }}>{t('qhse.doc.aReviser')}</span>}</td>
                 <td><StatutBadge statut={d.statut} t={t} /></td>
@@ -90,12 +92,12 @@ export default function QhseDocuments() {
                 </td>
               </tr>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.doc.none')}</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.doc.none')}</td></tr>}
           </tbody>
         </table>
       </div>
 
-      {editing && <Editor initial={editing} bus={bus} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
 }
@@ -105,7 +107,7 @@ function StatutBadge({ statut, t }) {
   return <span className="badge" style={{ background: c.bg, color: c.fg }}>{t('qhse.docstatut.' + statut)}</span>;
 }
 
-function Editor({ initial, bus, onClose, onSaved }) {
+function Editor({ initial, bus, entities, onClose, onSaved }) {
   const { t } = useI18n();
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -134,6 +136,7 @@ function Editor({ initial, bus, onClose, onSaved }) {
           <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.doc.type')}<select value={f.type_document} onChange={e => set('type_document', e.target.value)}>{TYPES.map(x => <option key={x} value={x}>{t('qhse.doctype.' + x)}</option>)}</select></label>
           <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.doc.domaine')}<select value={f.domaine || ''} onChange={e => set('domaine', e.target.value)}><option value="">—</option>{DOMAINES.map(x => <option key={x} value={x}>{t('qhse.docdom.' + x)}</option>)}</select></label>
           <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={f.business_unit_id || ''} onChange={e => set('business_unit_id', e.target.value)}><option value="">{t('qhse.doc.transverse')}</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+          <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}<select value={f.entity_id || ''} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <label className="field" style={{ flex: '1 1 90px' }}>{t('qhse.doc.version')}<input value={f.version} onChange={e => set('version', e.target.value)} /></label>
