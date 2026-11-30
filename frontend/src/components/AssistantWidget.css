@@ -148,6 +148,14 @@
 }
 .assistant-link:hover { text-decoration: underline; }
 
+/* Lien externe (URL) détecté dans une réponse FAQ : s'ouvre dans un nouvel onglet. */
+.assistant-extlink {
+  color: var(--color-primary, #1f6feb);
+  font-weight: 600;
+  word-break: break-all;
+}
+.assistant-extlink:hover { text-decoration: underline; }
+
 /* Mention « Bientôt disponible » affichée à la place du lien d'ouverture. */
 .assistant-soon-note {
   margin-top: 6px;
