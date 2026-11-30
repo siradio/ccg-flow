@@ -276,11 +276,23 @@ async function searchFaq(query, limit = 3) {
     `SELECT id, question, reponse, mots_cles, module_key, lien FROM assistant_faq WHERE actif = true`
   );
   if (!qTokens.length) return { matches: [], query: qNorm };
-  const scored = rows
+  const ranked = rows
     .map(r => ({ r, ...scoreEntry(r, qTokens, qNorm) }))
     // Il faut au moins un vrai recouvrement de mot-clé/question (score ≥ 2) pour être proposé.
     .filter(x => x.score >= 2 && x.matched >= 1)
-    .sort((a, b) => b.score - a.score || b.coverage - a.coverage)
+    .sort((a, b) => b.score - a.score || b.coverage - a.coverage);
+
+  // Les fiches « équipe » (présentations de personnes ou de l'assistant, module_key = 'equipe')
+  // ne s'affichent QUE si elles constituent la meilleure réponse à la question posée. On ne les
+  // ajoute jamais en appoint derrière la réponse d'un autre sujet (sinon une question RH ferait
+  // apparaître la présentation de la DRH juste après la vraie réponse). On garde donc uniquement
+  // les résultats du même « type » que le meilleur (équipe vs reste).
+  let picked = ranked;
+  if (ranked.length) {
+    const topIsTeam = ranked[0].r.module_key === 'equipe';
+    picked = ranked.filter(x => (x.r.module_key === 'equipe') === topIsTeam);
+  }
+  const scored = picked
     .slice(0, limit)
     .map(x => ({ id: x.r.id, question: x.r.question, reponse: x.r.reponse, lien: x.r.lien, module_key: x.r.module_key, score: x.score }));
 
