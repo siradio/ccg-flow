@@ -61,7 +61,7 @@ export default function QhseNCDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{n.numero} · {n.product_nom || ''}</h1>
-      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.ncstatut.' + n.statut)}</span></div>
+      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.ncstatut.' + n.statut)}</span>{n.entite_code ? <span className="muted"> · {n.entite_code}</span> : null}</div>
       {err && <div className="alert alert-danger" style={{ maxWidth: 760 }}>{err}</div>}
       {msg && <div className="alert" style={{ maxWidth: 760 }}>{msg}</div>}
 

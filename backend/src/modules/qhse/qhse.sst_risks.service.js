@@ -15,7 +15,7 @@ function niveauFromScore(score) {
 function f1a4(v) { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null; }
 
 async function listRisks() {
-  return all(`SELECT r.*, bu.nom AS bu_nom FROM qhse_sst_risks r LEFT JOIN business_units bu ON bu.id = r.business_unit_id ORDER BY r.score DESC NULLS LAST, r.id DESC`);
+  return all(`SELECT r.*, bu.nom AS bu_nom, ent.code AS entite_code FROM qhse_sst_risks r LEFT JOIN business_units bu ON bu.id = r.business_unit_id LEFT JOIN entities ent ON ent.id = r.entity_id ORDER BY r.score DESC NULLS LAST, r.id DESC`);
 }
 
 function clean(b) {
@@ -23,6 +23,7 @@ function clean(b) {
   const score = (g != null && p != null && e != null) ? g * p * e : null;
   return {
     unite_travail: b.unite_travail || null, business_unit_id: b.business_unit_id ? Number(b.business_unit_id) : null,
+    entity_id: b.entity_id ? Number(b.entity_id) : null,
     danger: b.danger || null, risque: b.risque || null,
     personnes_exposees: b.personnes_exposees === '' || b.personnes_exposees == null ? null : Number(b.personnes_exposees),
     gravite: g, probabilite: p, exposition: e, score, niveau: niveauFromScore(score),
@@ -35,19 +36,19 @@ function clean(b) {
 async function createRisk(user, b) {
   const c = clean(b);
   return one(
-    `INSERT INTO qhse_sst_risks (unite_travail, business_unit_id, danger, risque, personnes_exposees, gravite, probabilite, exposition, score, niveau, mesures_existantes, mesures_prevues, responsable, echeance, statut, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-    [c.unite_travail, c.business_unit_id, c.danger, c.risque, c.personnes_exposees, c.gravite, c.probabilite, c.exposition, c.score, c.niveau, c.mesures_existantes, c.mesures_prevues, c.responsable, c.echeance, c.statut, user.id]
+    `INSERT INTO qhse_sst_risks (unite_travail, business_unit_id, entity_id, danger, risque, personnes_exposees, gravite, probabilite, exposition, score, niveau, mesures_existantes, mesures_prevues, responsable, echeance, statut, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+    [c.unite_travail, c.business_unit_id, c.entity_id, c.danger, c.risque, c.personnes_exposees, c.gravite, c.probabilite, c.exposition, c.score, c.niveau, c.mesures_existantes, c.mesures_prevues, c.responsable, c.echeance, c.statut, user.id]
   );
 }
 
 async function updateRisk(user, id, b) {
   const c = clean(b);
   const row = await one(
-    `UPDATE qhse_sst_risks SET unite_travail=$1, business_unit_id=$2, danger=$3, risque=$4, personnes_exposees=$5,
-            gravite=$6, probabilite=$7, exposition=$8, score=$9, niveau=$10, mesures_existantes=$11, mesures_prevues=$12,
-            responsable=$13, echeance=$14, statut=$15, updated_at=now() WHERE id=$16 RETURNING *`,
-    [c.unite_travail, c.business_unit_id, c.danger, c.risque, c.personnes_exposees, c.gravite, c.probabilite, c.exposition, c.score, c.niveau, c.mesures_existantes, c.mesures_prevues, c.responsable, c.echeance, c.statut, id]
+    `UPDATE qhse_sst_risks SET unite_travail=$1, business_unit_id=$2, entity_id=$3, danger=$4, risque=$5, personnes_exposees=$6,
+            gravite=$7, probabilite=$8, exposition=$9, score=$10, niveau=$11, mesures_existantes=$12, mesures_prevues=$13,
+            responsable=$14, echeance=$15, statut=$16, updated_at=now() WHERE id=$17 RETURNING *`,
+    [c.unite_travail, c.business_unit_id, c.entity_id, c.danger, c.risque, c.personnes_exposees, c.gravite, c.probabilite, c.exposition, c.score, c.niveau, c.mesures_existantes, c.mesures_prevues, c.responsable, c.echeance, c.statut, id]
   );
   if (!row) throw httpError(404, 'Risque introuvable.');
   return row;

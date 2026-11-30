@@ -7,13 +7,14 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 
 async function listNC() {
   return all(
-    `SELECT n.*, sv.libelle AS severity_libelle, p.designation AS product_nom, bu.nom AS bu_nom,
+    `SELECT n.*, sv.libelle AS severity_libelle, p.designation AS product_nom, bu.nom AS bu_nom, ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_nc_actions a WHERE a.nc_id = n.id) AS nb_actions,
             (SELECT COUNT(*)::int FROM qhse_nc_actions a WHERE a.nc_id = n.id AND a.statut <> 'faite') AS nb_actions_ouvertes
        FROM qhse_nonconformities n
        LEFT JOIN qhse_nc_severities sv ON sv.id = n.severity_id
        LEFT JOIN products p ON p.id = n.product_id
        LEFT JOIN business_units bu ON bu.id = n.business_unit_id
+       LEFT JOIN entities ent ON ent.id = n.entity_id
       ORDER BY n.created_at DESC`
   );
 }
@@ -21,11 +22,11 @@ async function listNC() {
 async function createNC(user, b) {
   const n = await one(
     `INSERT INTO qhse_nonconformities
-       (date_detection, detecteur, source, severity_id, business_unit_id, product_id, format_id,
+       (date_detection, detecteur, source, severity_id, business_unit_id, entity_id, product_id, format_id,
         numero_lot, sample_id, analysis_id, stock_lot_id, description, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
     [b.date_detection || null, b.detecteur || null, b.source || null, b.severity_id || null,
-      b.business_unit_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
+      b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
       b.sample_id || null, b.analysis_id || null, b.stock_lot_id || null, b.description || null, user.id]
   );
   const numero = 'NC-' + String(n.id).padStart(5, '0');
@@ -36,12 +37,13 @@ async function createNC(user, b) {
 async function getNCDetail(id) {
   const nc = await one(
     `SELECT n.*, sv.libelle AS severity_libelle, p.designation AS product_nom, f.libelle AS format_libelle,
-            bu.nom AS bu_nom
+            bu.nom AS bu_nom, ent.code AS entite_code
        FROM qhse_nonconformities n
        LEFT JOIN qhse_nc_severities sv ON sv.id = n.severity_id
        LEFT JOIN products p ON p.id = n.product_id
        LEFT JOIN qhse_formats f ON f.id = n.format_id
        LEFT JOIN business_units bu ON bu.id = n.business_unit_id
+       LEFT JOIN entities ent ON ent.id = n.entity_id
       WHERE n.id = $1`, [id]);
   if (!nc) return null;
   const causes = await all('SELECT * FROM qhse_nc_causes WHERE nc_id = $1 ORDER BY ordre, id', [id]);
@@ -60,12 +62,12 @@ async function updateNC(user, id, b) {
   const statut = b.statut && STATUTS.includes(b.statut) && b.statut !== 'cloturee' ? b.statut : nc.statut;
   await run(
     `UPDATE qhse_nonconformities SET
-       date_detection = $1, detecteur = $2, source = $3, severity_id = $4, business_unit_id = $5,
-       product_id = $6, format_id = $7, numero_lot = $8, description = $9, risque = $10,
-       action_immediate = $11, efficacite = $12, conclusion = $13, statut = $14
-     WHERE id = $15`,
+       date_detection = $1, detecteur = $2, source = $3, severity_id = $4, business_unit_id = $5, entity_id = $6,
+       product_id = $7, format_id = $8, numero_lot = $9, description = $10, risque = $11,
+       action_immediate = $12, efficacite = $13, conclusion = $14, statut = $15
+     WHERE id = $16`,
     [b.date_detection || null, b.detecteur || null, b.source || null, b.severity_id || null,
-      b.business_unit_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
+      b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
       b.description || null, b.risque || null, b.action_immediate || null, b.efficacite || null,
       b.conclusion || null, statut, id]
   );

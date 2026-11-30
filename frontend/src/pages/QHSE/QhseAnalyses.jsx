@@ -5,7 +5,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { product_id: '', format_id: '', business_unit_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
+const EMPTY = { product_id: '', format_id: '', business_unit_id: '', entity_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
 
 // Liste des échantillons de laboratoire + création. Un échantillon porte ensuite une ou plusieurs
 // analyses (écran détail). Lot 1 — démarrage physico-chimique.
@@ -15,6 +15,7 @@ export default function QhseAnalyses() {
   const [products, setProducts] = useState([]);
   const [formats, setFormats] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -25,6 +26,7 @@ export default function QhseAnalyses() {
     client.get('/products').then(r => setProducts(r.data)).catch(() => {});
     client.get('/qhse/referentials/formats').then(r => setFormats(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -57,6 +59,10 @@ export default function QhseAnalyses() {
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
                 </select></label>
+              <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}>
+                  <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
+                </select></label>
               <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.ana.lot')}
                 <input value={f.numero_lot} onChange={e => set('numero_lot', e.target.value)} /></label>
             </div>
@@ -77,18 +83,19 @@ export default function QhseAnalyses() {
 
       <div className="table-wrap">
         <table>
-          <thead><tr><th>N°</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.analyses')}</th><th></th></tr></thead>
+          <thead><tr><th>N°</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.analyses')}</th><th></th></tr></thead>
           <tbody>
             {samples.map(s => (
               <tr key={s.id}>
                 <td>{s.numero}</td>
                 <td>{s.product_nom || s.nature || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</td>
+                <td>{s.entite_code || '—'}</td>
                 <td>{s.numero_lot || '—'}</td>
                 <td>{s.nb_analyses}</td>
                 <td><Link to={`/qhse/analyses/echantillon/${s.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {samples.length === 0 && <tr><td colSpan={5} className="empty-row">{t('qhse.ana.none')}</td></tr>}
+            {samples.length === 0 && <tr><td colSpan={6} className="empty-row">{t('qhse.ana.none')}</td></tr>}
           </tbody>
         </table>
       </div>

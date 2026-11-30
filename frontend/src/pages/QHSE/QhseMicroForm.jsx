@@ -28,7 +28,7 @@ export default function QhseMicroForm({ analysisId, locked }) {
     Promise.all([
       client.get('/qhse/referentials/culture-media'),
       client.get('/qhse/referentials/germs'),
-      client.get(`/qhse/analyses/${analysisId}/micro`),
+      client.get(`/qhse/analyses/analyses/${analysisId}/micro`),
     ]).then(([cm, g, mo]) => {
       setMediaRef(cm.data); setGerms(g.data);
       const d = mo.data || {};
@@ -54,7 +54,7 @@ export default function QhseMicroForm({ analysisId, locked }) {
 
   async function save() {
     setMsg('');
-    await client.put(`/qhse/analyses/${analysisId}/micro`, { operations: ops, media, incubations: incs });
+    await client.put(`/qhse/analyses/analyses/${analysisId}/micro`, { operations: ops, media, incubations: incs });
     setMsg(t('qhse.ana.saved'));
   }
 

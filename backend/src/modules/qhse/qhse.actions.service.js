@@ -17,8 +17,9 @@ function withFlags(a) {
 
 async function listActions() {
   const rows = await all(
-    `SELECT a.*, bu.nom AS bu_nom FROM qhse_actions a
+    `SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code FROM qhse_actions a
        LEFT JOIN business_units bu ON bu.id = a.business_unit_id
+       LEFT JOIN entities ent ON ent.id = a.entity_id
       ORDER BY (a.statut IN ('faite','annulee')), a.echeance NULLS LAST, a.id DESC`
   );
   return rows.map(withFlags);
@@ -39,6 +40,7 @@ function sanitize(b) {
     reference_origine: b.reference_origine || null,
     domaine: b.domaine || null,
     business_unit_id: b.business_unit_id || null,
+    entity_id: b.entity_id || null,
     type_action: TYPES.includes(b.type_action) ? b.type_action : 'corrective',
     description: b.description || null,
     responsable: b.responsable || null,
@@ -54,10 +56,10 @@ async function createAction(user, b) {
   if (!b.description) throw httpError(400, 'Description requise.');
   const s = sanitize(b);
   const a = await one(
-    `INSERT INTO qhse_actions (origine, reference_origine, domaine, business_unit_id, type_action,
+    `INSERT INTO qhse_actions (origine, reference_origine, domaine, business_unit_id, entity_id, type_action,
             description, responsable, echeance, statut, date_realisation, efficacite, observations, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-    [s.origine, s.reference_origine, s.domaine, s.business_unit_id, s.type_action, s.description,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    [s.origine, s.reference_origine, s.domaine, s.business_unit_id, s.entity_id, s.type_action, s.description,
       s.responsable, s.echeance, s.statut, s.date_realisation, s.efficacite, s.observations, user.id]
   );
   const numero = 'ACT-' + String(a.id).padStart(5, '0');
@@ -70,13 +72,13 @@ async function updateAction(user, id, b) {
   if (!cur) throw httpError(404, 'Action introuvable.');
   const s = sanitize(b);
   await run(
-    `UPDATE qhse_actions SET origine=$1, reference_origine=$2, domaine=$3, business_unit_id=$4, type_action=$5,
-            description=$6, responsable=$7, echeance=$8, statut=$9, date_realisation=$10, efficacite=$11,
-            observations=$12, updated_at=now() WHERE id=$13`,
-    [s.origine, s.reference_origine, s.domaine, s.business_unit_id, s.type_action, s.description,
+    `UPDATE qhse_actions SET origine=$1, reference_origine=$2, domaine=$3, business_unit_id=$4, entity_id=$5, type_action=$6,
+            description=$7, responsable=$8, echeance=$9, statut=$10, date_realisation=$11, efficacite=$12,
+            observations=$13, updated_at=now() WHERE id=$14`,
+    [s.origine, s.reference_origine, s.domaine, s.business_unit_id, s.entity_id, s.type_action, s.description,
       s.responsable, s.echeance, s.statut, s.date_realisation, s.efficacite, s.observations, id]
   );
-  return withFlags(await one('SELECT a.*, bu.nom AS bu_nom FROM qhse_actions a LEFT JOIN business_units bu ON bu.id = a.business_unit_id WHERE a.id = $1', [id]));
+  return withFlags(await one('SELECT a.*, bu.nom AS bu_nom, ent.code AS entite_code FROM qhse_actions a LEFT JOIN business_units bu ON bu.id = a.business_unit_id LEFT JOIN entities ent ON ent.id = a.entity_id WHERE a.id = $1', [id]));
 }
 
 async function deleteAction(user, id) {

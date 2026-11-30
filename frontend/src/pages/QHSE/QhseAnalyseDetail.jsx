@@ -29,7 +29,7 @@ export default function QhseAnalyseDetail() {
   const [err, setErr] = useState('');
 
   const apply = d => { setA(d); setRows(d.results.map(x => ({ ...x }))); };
-  useEffect(() => { client.get(`/qhse/analyses/${id}`).then(r => apply(r.data)).catch(() => {}); }, [id]);
+  useEffect(() => { client.get(`/qhse/analyses/analyses/${id}`).then(r => apply(r.data)).catch(() => {}); }, [id]);
   const setRow = (pid, k, v) => setRows(rs => rs.map(r => (r.parameter_id === pid ? { ...r, [k]: v } : r)));
   const locked = a?.statut === 'valide';
 
@@ -37,12 +37,12 @@ export default function QhseAnalyseDetail() {
     setMsg(''); setErr('');
     try {
       const payload = { results: rows.map(r => ({ parameter_id: r.parameter_id, valeur_num: r.valeur_num, valeur_text: r.valeur_text, result_flag: r.result_flag, observation: r.observation })) };
-      const r = await client.put(`/qhse/analyses/${id}/results`, payload); apply(r.data); setMsg(t('qhse.ana.saved'));
+      const r = await client.put(`/qhse/analyses/analyses/${id}/results`, payload); apply(r.data); setMsg(t('qhse.ana.saved'));
     } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
   async function validate() {
     setMsg(''); setErr('');
-    try { const r = await client.post(`/qhse/analyses/${id}/validate`); apply(r.data); setMsg(t('qhse.ana.validated')); }
+    try { const r = await client.post(`/qhse/analyses/analyses/${id}/validate`); apply(r.data); setMsg(t('qhse.ana.validated')); }
     catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
 
@@ -54,6 +54,7 @@ export default function QhseAnalyseDetail() {
       <div style={{ marginBottom: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
         <span>{t('qhse.ana.verdict')} : <ConfBadge value={a.conformite} t={t} /></span>
         <span className="muted">{t('qhse.status.' + a.statut)}</span>
+        {a.sample?.entite_code ? <span className="muted">· {a.sample.entite_code}</span> : null}
       </div>
 
       {err && <div className="alert alert-danger" style={{ maxWidth: 680 }}>{err}</div>}
@@ -91,7 +92,7 @@ export default function QhseAnalyseDetail() {
       <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
         {!locked && <button className="btn btn-primary" onClick={save}>{t('qhse.ana.save')}</button>}
         {!locked && canValidate && <button className="btn btn-secondary" onClick={validate}>{t('qhse.ana.validate')}</button>}
-        <button className="btn btn-secondary" onClick={() => openAuthenticatedFile(`/qhse/analyses/${id}/pdf`)}>{t('qhse.ana.pdf')}</button>
+        <button className="btn btn-secondary" onClick={() => openAuthenticatedFile(`/qhse/analyses/analyses/${id}/pdf`)}>{t('qhse.ana.pdf')}</button>
       </div>
       <p style={{ marginTop: 14 }}><Link to={`/qhse/analyses/echantillon/${a.sample_id}`}>← {t('qhse.ana.backSample')}</Link></p>
     </div>

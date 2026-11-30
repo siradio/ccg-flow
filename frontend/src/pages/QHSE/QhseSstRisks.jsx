@@ -12,7 +12,7 @@ const NIVEAU_COLORS = {
   eleve: { bg: 'var(--status-amber-bg,#fef3c7)', fg: 'var(--status-amber-fg,#b45309)' },
   critique: { bg: 'var(--status-red-bg)', fg: 'var(--status-red-fg)' },
 };
-const EMPTY = { unite_travail: '', business_unit_id: '', danger: '', risque: '', personnes_exposees: '', gravite: '', probabilite: '', exposition: '', mesures_existantes: '', mesures_prevues: '', responsable: '', echeance: '', statut: 'ouvert' };
+const EMPTY = { unite_travail: '', business_unit_id: '', entity_id: '', danger: '', risque: '', personnes_exposees: '', gravite: '', probabilite: '', exposition: '', mesures_existantes: '', mesures_prevues: '', responsable: '', echeance: '', statut: 'ouvert' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 
 function NiveauBadge({ niveau, t }) {
@@ -29,10 +29,11 @@ export default function QhseSstRisks() {
   const canDelete = hasSubModuleLevel(user, 'qhse.sst_risks', 'edition');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [editing, setEditing] = useState(null);
 
   const load = () => client.get('/qhse/sst/risks').then(r => setList(r.data)).catch(() => {});
-  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
 
   async function remove(id) {
     if (!(await confirm(t('qhse.sstr.deleteConfirm'), { danger: true }))) return;
@@ -49,12 +50,13 @@ export default function QhseSstRisks() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>{t('qhse.sstr.unite')}</th><th>{t('qhse.sstr.danger')}</th><th>G×P×E</th><th>Score</th><th>{t('qhse.sstr.niveau')}</th><th>{t('qhse.ana.statut')}</th><th></th>
+            <th>{t('qhse.sstr.unite')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.sstr.danger')}</th><th>G×P×E</th><th>Score</th><th>{t('qhse.sstr.niveau')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
             {list.map(r => (
               <tr key={r.id}>
                 <td>{r.unite_travail || '—'}{r.bu_nom ? ` · ${r.bu_nom}` : ''}</td>
+                <td>{r.entite_code || '—'}</td>
                 <td>{r.danger || '—'}</td>
                 <td>{r.gravite || '–'}×{r.probabilite || '–'}×{r.exposition || '–'}</td>
                 <td>{r.score ?? '—'}</td>
@@ -66,17 +68,17 @@ export default function QhseSstRisks() {
                 </td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.sstr.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.sstr.none')}</td></tr>}
           </tbody>
         </table>
       </div>
 
-      {editing && <Editor initial={editing} bus={bus} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
 }
 
-function Editor({ initial, bus, onClose, onSaved }) {
+function Editor({ initial, bus, entities, onClose, onSaved }) {
   const { t } = useI18n();
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -105,6 +107,7 @@ function Editor({ initial, bus, onClose, onSaved }) {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <label className="field" style={{ flex: '2 1 220px' }}>{t('qhse.sstr.unite')}<input value={f.unite_travail} onChange={e => set('unite_travail', e.target.value)} /></label>
           <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}><option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+          <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}<select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
           <label className="field" style={{ flex: '1 1 120px' }}>{t('qhse.sstr.exposees')}<input type="number" min="0" value={f.personnes_exposees} onChange={e => set('personnes_exposees', e.target.value)} /></label>
         </div>
         <label className="field">{t('qhse.sstr.danger')}<input value={f.danger} onChange={e => set('danger', e.target.value)} /></label>

@@ -6,7 +6,7 @@ import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
-const EMPTY = { date_controle: '', business_unit_id: '', destination: '', transporteur: '', vehicule: '', product_id: '', numero_lot: '', responsable: '' };
+const EMPTY = { date_controle: '', business_unit_id: '', entity_id: '', destination: '', transporteur: '', vehicule: '', product_id: '', numero_lot: '', responsable: '' };
 
 // Contrôle des expéditions (ENR-CQ03) : liste + création. Les points de contrôle se saisissent dans
 // l'écran détail.
@@ -15,6 +15,7 @@ export default function QhseShipments() {
   const [list, setList] = useState([]);
   const [products, setProducts] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -24,6 +25,7 @@ export default function QhseShipments() {
     load();
     client.get('/products').then(r => setProducts(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -49,6 +51,10 @@ export default function QhseShipments() {
               <label className="field" style={{ flex: '1 1 150px' }}>BU
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
+                </select></label>
+              <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}>
+                  <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
                 </select></label>
               <label className="field" style={{ flex: '1 1 180px' }}>{t('qhse.exp.destination')}
                 <input value={f.destination} onChange={e => set('destination', e.target.value)} /></label>
@@ -76,7 +82,7 @@ export default function QhseShipments() {
         <table>
           <thead><tr>
             <th>N°</th><th>{t('qhse.prod.date')}</th><th>{t('qhse.exp.destination')}</th><th>{t('qhse.exp.transporteur')}</th>
-            <th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
+            <th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
             {list.map(c => (
@@ -85,12 +91,13 @@ export default function QhseShipments() {
                 <td>{c.date_controle || '—'}</td>
                 <td>{c.destination || '—'}</td>
                 <td>{c.transporteur || '—'}</td>
+                <td>{c.entite_code || '—'}</td>
                 <td><ConfBadge value={c.conformite} t={t} /></td>
                 <td>{t('qhse.status.' + c.statut)}</td>
                 <td><Link to={`/qhse/expeditions/${c.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.exp.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.exp.none')}</td></tr>}
           </tbody>
         </table>
       </div>

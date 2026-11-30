@@ -53,7 +53,7 @@ export default function QhseSstAccidentDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{a.numero} · {t('qhse.ssttype.' + a.type_evenement)}</h1>
-      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.sstastatut.' + a.statut)}</span></div>
+      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.sstastatut.' + a.statut)}</span>{a.entite_code ? <span className="muted"> · {a.entite_code}</span> : null}</div>
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t('qhse.ssta.confidHint')}</p>
       {err && <div className="alert alert-danger" style={{ maxWidth: 760 }}>{err}</div>}
       {msg && <div className="alert" style={{ maxWidth: 760 }}>{msg}</div>}

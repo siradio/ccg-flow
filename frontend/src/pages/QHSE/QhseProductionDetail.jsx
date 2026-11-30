@@ -56,6 +56,7 @@ export default function QhseProductionDetail() {
       <div className="card" style={{ maxWidth: 680, marginBottom: 14 }}>
         <div className="kv"><b>{t('qhse.prod.date')}</b><span>{c.date_controle || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{c.product_nom || '—'}{c.format_libelle ? ` · ${c.format_libelle}` : ''}</span></div>
+        <div className="kv"><b>{t('qhse.dash.entite')}</b><span>{c.entite_code || '—'}</span></div>
         <div className="kv"><b>{t('qhse.prod.ligne')}</b><span>{c.ligne_libelle || '—'}</span></div>
         <div className="kv"><b>{t('qhse.prod.equipe')}</b><span>{c.equipe ? t('qhse.prod.' + c.equipe) : '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.lot')}</b><span>{c.numero_lot || '—'}</span></div>

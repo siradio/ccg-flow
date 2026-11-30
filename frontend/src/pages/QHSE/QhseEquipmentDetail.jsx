@@ -15,6 +15,7 @@ export default function QhseEquipmentDetail() {
   const canEdit = hasSubModuleLevel(user, 'qhse.equipment', 'ajout');
   const [e, setE] = useState(null);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [hdr, setHdr] = useState({});
   const [v, setV] = useState(EMPTY_V);
   const [msg, setMsg] = useState('');
@@ -23,12 +24,13 @@ export default function QhseEquipmentDetail() {
   const apply = d => {
     setE(d);
     setHdr({ code: d.code || '', libelle: d.libelle || '', type: d.type || '', localisation: d.localisation || '',
-      business_unit_id: d.business_unit_id || '', criticite: d.criticite || '', frequence_mois: d.frequence_mois ?? '',
+      business_unit_id: d.business_unit_id || '', entity_id: d.entity_id || '', criticite: d.criticite || '', frequence_mois: d.frequence_mois ?? '',
       derniere_verif: dstr(d.derniere_verif), prochaine_verif: dstr(d.prochaine_verif), statut: d.statut || 'en_service', commentaire: d.commentaire || '' });
   };
   useEffect(() => {
     client.get(`/qhse/equipment/${id}`).then(r => apply(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, [id]);
 
   const setH = (k, val) => setHdr(p => ({ ...p, [k]: val }));
@@ -58,6 +60,7 @@ export default function QhseEquipmentDetail() {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.eq.localisation')}<input value={hdr.localisation} disabled={!canEdit} onChange={ev => setH('localisation', ev.target.value)} /></label>
           <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={hdr.business_unit_id} disabled={!canEdit} onChange={ev => setH('business_unit_id', ev.target.value)}><option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+          <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.dash.entite')}<select value={hdr.entity_id} disabled={!canEdit} onChange={ev => setH('entity_id', ev.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
           <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.eq.criticite')}<select value={hdr.criticite} disabled={!canEdit} onChange={ev => setH('criticite', ev.target.value)}><option value="">—</option><option value="critique">{t('qhse.eq.critique')}</option><option value="normale">{t('qhse.eq.normale')}</option></select></label>
           <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.ana.statut')}<select value={hdr.statut} disabled={!canEdit} onChange={ev => setH('statut', ev.target.value)}>{['en_service', 'hors_service', 'reforme'].map(s => <option key={s} value={s}>{t('qhse.eqstatut.' + s)}</option>)}</select></label>
         </div>

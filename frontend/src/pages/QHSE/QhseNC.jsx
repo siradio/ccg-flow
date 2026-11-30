@@ -5,7 +5,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { date_detection: '', detecteur: '', source: '', severity_id: '', business_unit_id: '', product_id: '', numero_lot: '', description: '' };
+const EMPTY = { date_detection: '', detecteur: '', source: '', severity_id: '', business_unit_id: '', entity_id: '', product_id: '', numero_lot: '', description: '' };
 
 // Non-conformités / CAPA (IN-CQ06) : liste + ouverture d'une fiche. Le traitement (risque, causes 5M,
 // actions, vérification, clôture) se fait dans l'écran détail.
@@ -15,6 +15,7 @@ export default function QhseNC() {
   const [severities, setSeverities] = useState([]);
   const [products, setProducts] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -25,6 +26,7 @@ export default function QhseNC() {
     client.get('/qhse/referentials/nc-severities').then(r => setSeverities(r.data)).catch(() => {});
     client.get('/products').then(r => setProducts(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -61,6 +63,10 @@ export default function QhseNC() {
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
                 </select></label>
+              <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}>
+                  <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
+                </select></label>
               <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.ana.lot')}
                 <input value={f.numero_lot} onChange={e => set('numero_lot', e.target.value)} /></label>
             </div>
@@ -79,7 +85,7 @@ export default function QhseNC() {
         <table>
           <thead><tr>
             <th>N°</th><th>{t('qhse.nc.date')}</th><th>{t('qhse.nc.gravite')}</th><th>{t('qhse.ana.product')}</th>
-            <th>{t('qhse.nc.capa')}</th><th>{t('qhse.ana.statut')}</th><th></th>
+            <th>{t('qhse.dash.entite')}</th><th>{t('qhse.nc.capa')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
             {list.map(n => (
@@ -88,12 +94,13 @@ export default function QhseNC() {
                 <td>{n.date_detection || '—'}</td>
                 <td>{n.severity_libelle || '—'}</td>
                 <td>{n.product_nom || '—'}{n.numero_lot ? ` · ${n.numero_lot}` : ''}</td>
+                <td>{n.entite_code || '—'}</td>
                 <td>{n.nb_actions_ouvertes > 0 ? `${n.nb_actions_ouvertes}/${n.nb_actions}` : (n.nb_actions || 0)}</td>
                 <td>{t('qhse.ncstatut.' + n.statut)}</td>
                 <td><Link to={`/qhse/non-conformites/${n.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.nc.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.nc.none')}</td></tr>}
           </tbody>
         </table>
       </div>

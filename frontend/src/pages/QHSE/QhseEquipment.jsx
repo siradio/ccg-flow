@@ -5,7 +5,7 @@ import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { code: '', libelle: '', type: '', localisation: '', business_unit_id: '', criticite: '', frequence_mois: '', statut: 'en_service' };
+const EMPTY = { code: '', libelle: '', type: '', localisation: '', business_unit_id: '', entity_id: '', criticite: '', frequence_mois: '', statut: 'en_service' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 
 // Échéance : en retard (< aujourd'hui), bientôt (≤ 30 j), sinon ok.
@@ -21,12 +21,17 @@ export default function QhseEquipment() {
   const canEdit = hasSubModuleLevel(user, 'qhse.equipment', 'ajout');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
 
   const load = () => client.get('/qhse/equipment').then(r => setList(r.data)).catch(() => {});
-  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
+  useEffect(() => {
+    load();
+    client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
+  }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
   async function create(e) {
@@ -54,6 +59,8 @@ export default function QhseEquipment() {
               <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.eq.localisation')}<input value={f.localisation} onChange={e => set('localisation', e.target.value)} /></label>
               <label className="field" style={{ flex: '1 1 140px' }}>BU
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}><option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+              <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
               <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.eq.criticite')}
                 <select value={f.criticite} onChange={e => set('criticite', e.target.value)}><option value="">—</option><option value="critique">{t('qhse.eq.critique')}</option><option value="normale">{t('qhse.eq.normale')}</option></select></label>
               <label className="field" style={{ flex: '1 1 120px' }}>{t('qhse.eq.frequence')}<input type="number" min="0" value={f.frequence_mois} onChange={e => set('frequence_mois', e.target.value)} /></label>
@@ -66,7 +73,7 @@ export default function QhseEquipment() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>{t('qhse.eq.code')}</th><th>{t('qhse.eq.libelle')}</th><th>{t('qhse.eq.type')}</th><th>{t('qhse.eq.localisation')}</th>
+            <th>{t('qhse.eq.code')}</th><th>{t('qhse.eq.libelle')}</th><th>{t('qhse.eq.type')}</th><th>{t('qhse.eq.localisation')}</th><th>{t('qhse.dash.entite')}</th>
             <th>{t('qhse.eq.criticite')}</th><th>{t('qhse.eq.prochaine')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -78,6 +85,7 @@ export default function QhseEquipment() {
                   <td>{e.libelle}</td>
                   <td>{e.type || '—'}</td>
                   <td>{e.localisation || '—'}</td>
+                  <td>{e.entite_code || '—'}</td>
                   <td>{e.criticite ? t('qhse.eq.' + e.criticite) : '—'}</td>
                   <td>{dstr(e.prochaine_verif) || '—'}{due && due !== 'ok' && <span className="badge" style={{ marginLeft: 6, background: due === 'late' ? 'var(--status-red-bg)' : 'var(--status-amber-bg,#fef3c7)', color: due === 'late' ? 'var(--status-red-fg)' : 'var(--status-amber-fg,#b45309)' }}>{t(due === 'late' ? 'qhse.eq.late' : 'qhse.eq.soon')}</span>}</td>
                   <td>{t('qhse.eqstatut.' + e.statut)}</td>
@@ -85,7 +93,7 @@ export default function QhseEquipment() {
                 </tr>
               );
             })}
-            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.eq.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.eq.none')}</td></tr>}
           </tbody>
         </table>
       </div>

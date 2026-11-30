@@ -21,20 +21,22 @@ async function resolveSpec(parameterId, sample) {
 async function listSamples() {
   return all(
     `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle, bu.nom AS bu_nom,
+            ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_analyses a WHERE a.sample_id = s.id) AS nb_analyses
        FROM qhse_samples s
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
        LEFT JOIN business_units bu ON bu.id = s.business_unit_id
+       LEFT JOIN entities ent ON ent.id = s.entity_id
       ORDER BY s.created_at DESC`
   );
 }
 
 async function createSample(user, b) {
   const s = await one(
-    `INSERT INTO qhse_samples (product_id, format_id, business_unit_id, numero_lot, nature, dp, de, motif, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [b.product_id || null, b.format_id || null, b.business_unit_id || null, b.numero_lot || null,
+    `INSERT INTO qhse_samples (product_id, format_id, business_unit_id, entity_id, numero_lot, nature, dp, de, motif, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [b.product_id || null, b.format_id || null, b.business_unit_id || null, b.entity_id || null, b.numero_lot || null,
       b.nature || null, b.dp || null, b.de || null, b.motif || null, user.id]
   );
   const numero = 'ECH-' + String(s.id).padStart(5, '0');
@@ -45,8 +47,9 @@ async function createSample(user, b) {
 // Catégorie du produit (pour la résolution de spécification par famille).
 async function sampleWithCategory(sampleId) {
   return one(
-    `SELECT s.*, p.category_id FROM qhse_samples s
-      LEFT JOIN products p ON p.id = s.product_id WHERE s.id = $1`, [sampleId]);
+    `SELECT s.*, p.category_id, ent.code AS entite_code FROM qhse_samples s
+      LEFT JOIN products p ON p.id = s.product_id
+      LEFT JOIN entities ent ON ent.id = s.entity_id WHERE s.id = $1`, [sampleId]);
 }
 
 async function getSampleDetail(id) {
@@ -66,10 +69,12 @@ async function getSampleDetail(id) {
 // que la grille de saisie soit prête.
 async function createAnalysis(user, b) {
   if (!b.sample_id || !b.analysis_type_id) throw httpError(400, 'Échantillon et type requis.');
+  // L'analyse hérite de l'entité de son échantillon (pour le filtrage du tableau de bord).
+  const parent = await one('SELECT entity_id FROM qhse_samples WHERE id = $1', [b.sample_id]);
   const a = await one(
-    `INSERT INTO qhse_analyses (sample_id, analysis_type_id, technicien_id, date_analyse, created_by)
-     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [b.sample_id, b.analysis_type_id, b.technicien_id || null, b.date_analyse || null, user.id]
+    `INSERT INTO qhse_analyses (sample_id, analysis_type_id, technicien_id, date_analyse, entity_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [b.sample_id, b.analysis_type_id, b.technicien_id || null, b.date_analyse || null, parent ? parent.entity_id : null, user.id]
   );
   const params = await all('SELECT id FROM qhse_parameters WHERE analysis_type_id = $1 AND actif = true ORDER BY ordre, libelle', [b.analysis_type_id]);
   for (const p of params) {

@@ -6,7 +6,7 @@ import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
 const TYPES = ['accident_arret', 'accident_sans_arret', 'presque_accident', 'situation_dangereuse'];
-const EMPTY = { date_evenement: '', type_evenement: 'presque_accident', business_unit_id: '', unite_travail: '', lieu: '', description: '', jours_perdus: '' };
+const EMPTY = { date_evenement: '', type_evenement: 'presque_accident', business_unit_id: '', entity_id: '', unite_travail: '', lieu: '', description: '', jours_perdus: '' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 const nowYear = new Date().getFullYear();
 const YEARS = [nowYear - 2, nowYear - 1, nowYear, nowYear + 1];
@@ -17,12 +17,13 @@ export default function QhseSstAccidents() {
   const canEdit = hasSubModuleLevel(user, 'qhse.sst_accidents', 'ajout');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
 
   const load = () => client.get('/qhse/sst/accidents').then(r => setList(r.data)).catch(() => {});
-  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   const canEditHours = hasSubModuleLevel(user, 'qhse.sst_accidents', 'ajout');
 
@@ -53,6 +54,7 @@ export default function QhseSstAccidents() {
             </div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <label className="field" style={{ flex: '1 1 140px' }}>BU<select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}><option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+              <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.dash.entite')}<select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}><option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>
               <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.sstr.unite')}<input value={f.unite_travail} onChange={e => set('unite_travail', e.target.value)} /></label>
               <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.ssta.lieu')}<input value={f.lieu} onChange={e => set('lieu', e.target.value)} /></label>
             </div>
@@ -66,7 +68,7 @@ export default function QhseSstAccidents() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>N°</th><th>{t('qhse.ssta.date')}</th><th>{t('qhse.ssta.type')}</th><th>{t('qhse.sstr.unite')}</th>
+            <th>N°</th><th>{t('qhse.ssta.date')}</th><th>{t('qhse.ssta.type')}</th><th>{t('qhse.sstr.unite')}</th><th>{t('qhse.dash.entite')}</th>
             <th>{t('qhse.ssta.jours')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
@@ -76,12 +78,13 @@ export default function QhseSstAccidents() {
                 <td>{dstr(a.date_evenement) || '—'}</td>
                 <td>{t('qhse.ssttype.' + a.type_evenement)}</td>
                 <td>{a.unite_travail || a.bu_nom || '—'}</td>
+                <td>{a.entite_code || '—'}</td>
                 <td>{a.jours_perdus ?? '—'}</td>
                 <td>{t('qhse.sstastatut.' + a.statut)}</td>
                 <td><Link to={`/qhse/sst/accidents/${a.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={7} className="empty-row">{t('qhse.ssta.none')}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.ssta.none')}</td></tr>}
           </tbody>
         </table>
       </div>

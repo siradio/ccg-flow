@@ -6,7 +6,7 @@ import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
-const EMPTY = { date_controle: '', product_id: '', format_id: '', conditioning_line_id: '', business_unit_id: '', numero_lot: '', equipe: '', responsable: '' };
+const EMPTY = { date_controle: '', product_id: '', format_id: '', conditioning_line_id: '', business_unit_id: '', entity_id: '', numero_lot: '', equipe: '', responsable: '' };
 
 // Contrôles de production (CQ-PR003) : liste + création d'une session de contrôle en ligne. Les
 // relevés horaires se saisissent dans l'écran détail.
@@ -17,6 +17,7 @@ export default function QhseProduction() {
   const [formats, setFormats] = useState([]);
   const [lines, setLines] = useState([]);
   const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
@@ -28,6 +29,7 @@ export default function QhseProduction() {
     client.get('/qhse/referentials/formats').then(r => setFormats(r.data)).catch(() => {});
     client.get('/qhse/referentials/conditioning-lines').then(r => setLines(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -60,6 +62,10 @@ export default function QhseProduction() {
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
                 </select></label>
+              <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.dash.entite')}
+                <select value={f.entity_id} onChange={e => set('entity_id', e.target.value)}>
+                  <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
+                </select></label>
             </div>
             <label className="field">{t('qhse.ana.product')} *
               <SearchableSelect value={f.product_id} onChange={v => set('product_id', v ?? '')} options={products}
@@ -88,7 +94,7 @@ export default function QhseProduction() {
         <table>
           <thead><tr>
             <th>N°</th><th>{t('qhse.prod.date')}</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.prod.ligne')}</th>
-            <th>{t('qhse.prod.equipe')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
+            <th>{t('qhse.prod.equipe')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
             {controls.map(c => (
@@ -98,12 +104,13 @@ export default function QhseProduction() {
                 <td>{c.product_nom || '—'}{c.format_libelle ? ` · ${c.format_libelle}` : ''}</td>
                 <td>{c.ligne_libelle || '—'}</td>
                 <td>{c.equipe ? t('qhse.prod.' + c.equipe) : '—'}</td>
+                <td>{c.entite_code || '—'}</td>
                 <td><ConfBadge value={c.conformite} t={t} /></td>
                 <td>{t('qhse.status.' + c.statut)}</td>
                 <td><Link to={`/qhse/production/${c.id}`}>{t('qhse.ana.open')}</Link></td>
               </tr>
             ))}
-            {controls.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.prod.none')}</td></tr>}
+            {controls.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.prod.none')}</td></tr>}
           </tbody>
         </table>
       </div>

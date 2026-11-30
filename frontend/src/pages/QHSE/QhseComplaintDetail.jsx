@@ -54,7 +54,7 @@ export default function QhseComplaintDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{c.numero} · {c.client || ''}</h1>
-      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.cmpstatut.' + c.statut)}</span>{c.nc_numero ? <span className="muted"> · NC {c.nc_numero}</span> : null}</div>
+      <div style={{ marginBottom: 12 }}><span className="muted">{t('qhse.cmpstatut.' + c.statut)}</span>{c.entite_code ? <span className="muted"> · {c.entite_code}</span> : null}{c.nc_numero ? <span className="muted"> · NC {c.nc_numero}</span> : null}</div>
       {err && <div className="alert alert-danger" style={{ maxWidth: 760 }}>{err}</div>}
       {msg && <div className="alert" style={{ maxWidth: 760 }}>{msg}</div>}
 
