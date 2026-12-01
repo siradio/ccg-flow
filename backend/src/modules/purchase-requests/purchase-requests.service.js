@@ -929,6 +929,7 @@ function buildReceptionSummary(pr, lines, receivedByLine, receptions) {
       quantite_commandee: commandee,
       quantite_recue: recue,
       reste: Math.max(0, Number((commandee - recue).toFixed(2))),
+      quantite_exces: Math.max(0, Number((recue - commandee).toFixed(2))),
       prix_unitaire: pu,
       montant_commande: Number(mc.toFixed(2)),
       montant_recu: Number(mr.toFixed(2)),
@@ -943,6 +944,7 @@ function buildReceptionSummary(pr, lines, receivedByLine, receptions) {
     montant_commande: Number(montantCommande.toFixed(2)),
     montant_recu: Number(montantRecu.toFixed(2)),
     ecart: Number((montantCommande - montantRecu).toFixed(2)),
+    exces: Number(Math.max(0, montantRecu - montantCommande).toFixed(2)),
     lignes,
     receptions: (receptions || []).map(r => ({
       id: r.id,
@@ -1003,14 +1005,17 @@ async function createReception(user, prId, { date_reception, commentaire, lignes
     if (!Number.isFinite(q) || q <= 0) continue; // rien reçu sur cette ligne cette fois → ignorée
     const dejaRecu = recuMap.get(lineId) || 0;
     const commandee = Number(l.quantite) || 0;
-    if (dejaRecu + q > commandee + 1e-6) {
-      const nom = l.designation || l.description_libre || `ligne ${lineId}`;
-      throw httpError(400, `Quantité reçue cumulée (${dejaRecu + q}) supérieure à la quantité commandée (${commandee}) pour « ${nom} ».`);
-    }
+    const nom = l.designation || l.description_libre || `ligne ${lineId}`;
     let motifId = null, motifFige = null;
     if (row.motif_id) {
       const m = motifs.find(mm => mm.id === Number(row.motif_id));
       if (m) { motifId = m.id; motifFige = m.libelle; }
+    }
+    // Réception excédentaire autorisée (une livraison peut dépasser la commande), mais tracée : si
+    // le cumul reçu dépasse la quantité commandée, un motif d'écart devient obligatoire pour justifier
+    // l'excédent.
+    if (dejaRecu + q > commandee + 1e-6 && !motifId) {
+      throw httpError(400, `Réception supérieure à la quantité commandée (${commandee}) pour « ${nom} » : sélectionnez un motif pour justifier l'excédent.`);
     }
     toInsert.push({ lineId, quantiteRecue: q, motifId, motifFige, commentaire: (row.commentaire || '').trim() || null });
   }

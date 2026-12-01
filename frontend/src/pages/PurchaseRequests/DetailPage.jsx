@@ -1062,6 +1062,13 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
 
   const c = RECEPTION_STATUT_COLORS[rec.statut] || {};
   const anyReste = rec.lignes.some(l => l.reste > 0);
+  // Réception excédentaire autorisée mais justifiée : si une ligne saisie dépasse la quantité
+  // commandée (cumul), un motif d'écart est requis (même règle que le serveur).
+  const surplusNeedsMotif = rec.lignes.some(l => {
+    const saisi = Number(qte[l.line_id]) || 0;
+    if (saisi <= 0) return false;
+    return (l.quantite_recue + saisi) > l.quantite_commandee + 1e-6 && !motif[l.line_id];
+  });
 
   async function save() {
     const lignes = rec.lignes
@@ -1098,6 +1105,7 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
         <Recap label={t('prd.reception.montantCommande')} value={`${money(rec.montant_commande)} ${rec.devise}`} />
         <Recap label={t('prd.reception.montantFacturer')} value={`${money(rec.montant_recu)} ${rec.devise}`} strong />
         {rec.ecart > 0 && <Recap label={t('prd.reception.ecart')} value={`${money(rec.ecart)} ${rec.devise}`} warn />}
+        {rec.exces > 0 && <Recap label={t('prd.reception.exces')} value={`${money(rec.exces)} ${rec.devise}`} warn />}
       </div>
 
       <div className="table-wrap">
@@ -1115,7 +1123,9 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
               <tr key={l.line_id}>
                 <td>{l.designation}</td>
                 <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_commandee)} {l.unite}</td>
-                <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_recue)} {l.unite}</td>
+                <td style={{ textAlign: 'right', color: l.quantite_exces > 0 ? 'var(--status-red-fg,#b4232e)' : undefined }}>
+                  {fmtQty(l.quantite_recue)} {l.unite}{l.quantite_exces > 0 ? ` (+${fmtQty(l.quantite_exces)})` : ''}
+                </td>
                 <td style={{ textAlign: 'right', color: l.reste > 0 ? 'var(--status-amber-fg,#b45309)' : undefined }}>{fmtQty(l.reste)} {l.unite}</td>
                 <td style={{ textAlign: 'right' }}>{money(l.prix_unitaire)}</td>
                 <td style={{ textAlign: 'right' }}>{money(l.montant_recu)}</td>
@@ -1136,12 +1146,12 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
         </div>
       )}
 
-      {canReceive && rec.statut !== 'soldee' && anyReste && (
+      {canReceive && rec.statut !== 'soldee' && (
         <div style={{ marginTop: 12 }}>
           {!open && !solderOpen && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button className="btn btn-primary" onClick={() => setOpen(true)}>{t('prd.reception.add')}</button>
-              <button className="btn btn-secondary" onClick={() => setSolderOpen(true)}>{t('prd.reception.solder')}</button>
+              {anyReste && <button className="btn btn-secondary" onClick={() => setSolderOpen(true)}>{t('prd.reception.solder')}</button>}
             </div>
           )}
           {solderOpen && (
@@ -1171,17 +1181,19 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
                     <th style={{ width: 210 }}>{t('prd.reception.motif')}</th>
                   </tr></thead>
                   <tbody>
-                    {rec.lignes.filter(l => l.reste > 0).map(l => {
+                    {rec.lignes.map(l => {
                       const saisi = Number(qte[l.line_id]) || 0;
                       const ecartLigne = Number((l.reste - saisi).toFixed(2));
+                      const enExces = (l.quantite_recue + saisi) > l.quantite_commandee + 1e-6;
+                      const motifManquant = enExces && !motif[l.line_id];
                       return (
                       <tr key={l.line_id}>
                         <td>{l.designation}</td>
                         <td style={{ textAlign: 'right' }}>{fmtQty(l.quantite_commandee)} {l.unite}</td>
-                        <td><input type="number" min="0" max={l.reste} step={step} value={qte[l.line_id] ?? ''} onChange={e => setQte(p => ({ ...p, [l.line_id]: e.target.value }))} style={{ width: 120 }} /></td>
-                        <td style={{ textAlign: 'right', fontWeight: 600, color: ecartLigne > 0 ? 'var(--status-amber-fg,#b45309)' : 'var(--status-green-fg,#15803d)' }}>{fmtQty(ecartLigne)} {l.unite}</td>
+                        <td><input type="number" min="0" step={step} value={qte[l.line_id] ?? ''} onChange={e => setQte(p => ({ ...p, [l.line_id]: e.target.value }))} style={{ width: 120 }} /></td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: ecartLigne < 0 ? 'var(--status-red-fg,#b4232e)' : ecartLigne > 0 ? 'var(--status-amber-fg,#b45309)' : 'var(--status-green-fg,#15803d)' }}>{fmtQty(ecartLigne)} {l.unite}</td>
                         <td>
-                          <select value={motif[l.line_id] || ''} onChange={e => setMotif(p => ({ ...p, [l.line_id]: e.target.value }))}>
+                          <select value={motif[l.line_id] || ''} onChange={e => setMotif(p => ({ ...p, [l.line_id]: e.target.value }))} style={motifManquant ? { borderColor: 'var(--status-red-fg,#b4232e)' } : undefined}>
                             <option value="">{t('prd.reception.motifNone')}</option>
                             {motifs.map(m => <option key={m.id} value={m.id}>{m.libelle}</option>)}
                           </select>
@@ -1194,9 +1206,10 @@ function ReceptionSection({ pr, canReceive, guarded, confirm }) {
               </div>
               <textarea placeholder={t('prd.reception.commentPlaceholder')} value={comment} onChange={e => setComment(e.target.value)} style={{ display: 'block', width: '100%', margin: '10px 0' }} />
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? t('common.saving') : t('prd.reception.record')}</button>
+                <button className="btn btn-primary" disabled={saving || surplusNeedsMotif} onClick={save}>{saving ? t('common.saving') : t('prd.reception.record')}</button>
                 <button className="btn btn-secondary" onClick={() => { setOpen(false); setQte({}); setMotif({}); }}>{t('common.cancel')}</button>
               </div>
+              {surplusNeedsMotif && <p style={{ fontSize: 12, marginTop: 8, color: 'var(--status-red-fg,#b4232e)' }}>{t('prd.reception.excesMotifHint')}</p>}
               <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{t('prd.reception.hint')}</p>
             </div>
           )}
