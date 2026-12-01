@@ -7,6 +7,11 @@ import { useI18n } from '../../i18n/I18nContext';
 
 const EMPTY = { date_detection: '', detecteur: '', source: '', severity_id: '', business_unit_id: '', entity_id: '', product_id: '', numero_lot: '', description: '' };
 
+// Pastille « Auto » : entrée générée par l'automatisme (analyse validée), par opposition à la saisie manuelle.
+function AutoPill({ t }) {
+  return <span style={{ marginLeft: 6, background: 'var(--status-amber-bg, #fbeecf)', color: 'var(--status-amber-fg, #b5760a)', padding: '1px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{t('qhse.auto.badge')}</span>;
+}
+
 // Non-conformités / CAPA (IN-CQ06) : liste + ouverture d'une fiche. Le traitement (risque, causes 5M,
 // actions, vérification, clôture) se fait dans l'écran détail.
 export default function QhseNC() {
@@ -90,7 +95,7 @@ export default function QhseNC() {
           <tbody>
             {list.map(n => (
               <tr key={n.id}>
-                <td>{n.numero}</td>
+                <td>{n.numero}{n.origine === 'auto' ? <AutoPill t={t} /> : null}</td>
                 <td>{n.date_detection || '—'}</td>
                 <td>{n.severity_libelle || '—'}</td>
                 <td>{n.product_nom || '—'}{n.numero_lot ? ` · ${n.numero_lot}` : ''}</td>

@@ -12,6 +12,11 @@ const DEC_COLORS = {
   derogation: ['var(--status-amber-fg, #b5760a)', 'var(--status-amber-bg, #fbeecf)'],
 };
 
+// Pastille « Auto » : décision générée par l'automatisme (analyses toutes conformes), vs saisie manuelle.
+function AutoPill({ t }) {
+  return <span style={{ marginLeft: 6, background: 'var(--status-amber-bg, #fbeecf)', color: 'var(--status-amber-fg, #b5760a)', padding: '1px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{t('qhse.auto.badge')}</span>;
+}
+
 function StatutBadge({ value, t }) {
   if (!value) return <span className="muted">{t('qhse.dec.aucun')}</span>;
   const [fg, bg] = DEC_COLORS[value] || ['var(--color-text-muted)', 'var(--color-hover)'];
@@ -116,7 +121,7 @@ export default function QhseLiberation() {
             {(lot.history || []).map(h => (
               <tr key={h.id}>
                 <td>{h.date_decision || (h.created_at ? String(h.created_at).slice(0, 10) : '—')}</td>
-                <td><StatutBadge value={h.decision} t={t} /></td>
+                <td><StatutBadge value={h.decision} t={t} />{h.origine === 'auto' ? <AutoPill t={t} /> : null}</td>
                 <td>{h.decideur || (h.by_prenom ? `${h.by_prenom} ${h.by_nom}` : '—')}</td>
                 <td>{h.motif || '—'}</td>
               </tr>
@@ -135,7 +140,7 @@ export default function QhseLiberation() {
             <tr key={r.id}>
               <td>{r.date_decision || (r.created_at ? String(r.created_at).slice(0, 10) : '—')}</td>
               <td>{r.numero_lot || '—'}</td><td>{r.product_nom || '—'}</td>
-              <td><StatutBadge value={r.decision} t={t} /></td>
+              <td><StatutBadge value={r.decision} t={t} />{r.origine === 'auto' ? <AutoPill t={t} /> : null}</td>
               <td>{r.decideur || '—'}</td>
             </tr>
           ))}

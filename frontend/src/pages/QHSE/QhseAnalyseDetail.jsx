@@ -9,6 +9,19 @@ import QhseMicroForm from './QhseMicroForm';
 
 const FLAGS = ['numerique', 'non_detecte', 'inf_ld', 'inf_lq', 'invalide', 'en_attente'];
 
+// Message de suite de la validation : issue de l'automatisme « décision du lot » (libération / NC).
+function autoMessage(auto, t) {
+  if (!auto) return '';
+  const map = {
+    nc_created: () => ' ' + t('qhse.auto.ncCreated').replace('{n}', auto.numero || ''),
+    nc_exists: () => ' ' + t('qhse.auto.ncExists').replace('{n}', auto.numero || ''),
+    released: () => ' ' + t('qhse.auto.released').replace('{lot}', auto.lot || ''),
+    release_no_lot: () => ' ' + t('qhse.auto.noLot'),
+    release_manual_exists: () => ' ' + t('qhse.auto.manualExists'),
+  };
+  return map[auto.type] ? map[auto.type]() : '';
+}
+
 async function openAuthenticatedFile(path) {
   const res = await client.get(path, { responseType: 'blob' });
   const url = URL.createObjectURL(res.data);
@@ -42,8 +55,11 @@ export default function QhseAnalyseDetail() {
   }
   async function validate() {
     setMsg(''); setErr('');
-    try { const r = await client.post(`/qhse/analyses/analyses/${id}/validate`); apply(r.data); setMsg(t('qhse.ana.validated')); }
-    catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
+    try {
+      const r = await client.post(`/qhse/analyses/analyses/${id}/validate`);
+      apply(r.data);
+      setMsg(t('qhse.ana.validated') + autoMessage(r.data.auto, t));
+    } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
 
   if (!a) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;

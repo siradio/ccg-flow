@@ -23,11 +23,12 @@ async function createNC(user, b) {
   const n = await one(
     `INSERT INTO qhse_nonconformities
        (date_detection, detecteur, source, severity_id, business_unit_id, entity_id, product_id, format_id,
-        numero_lot, sample_id, analysis_id, stock_lot_id, description, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        numero_lot, sample_id, analysis_id, stock_lot_id, description, origine, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
     [b.date_detection || null, b.detecteur || null, b.source || null, b.severity_id || null,
       b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
-      b.sample_id || null, b.analysis_id || null, b.stock_lot_id || null, b.description || null, user.id]
+      b.sample_id || null, b.analysis_id || null, b.stock_lot_id || null, b.description || null,
+      b.origine === 'auto' ? 'auto' : 'manuel', user.id]
   );
   const numero = 'NC-' + String(n.id).padStart(5, '0');
   await run('UPDATE qhse_nonconformities SET numero = $1 WHERE id = $2', [numero, n.id]);

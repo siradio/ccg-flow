@@ -66,10 +66,11 @@ async function createRelease(user, b) {
     if (!lot) throw httpError(404, 'Lot introuvable.');
     const rel = await tx.one(
       `INSERT INTO qhse_lot_releases
-         (stock_lot_id, decision, statut_qualite_applique, motif, decideur, date_decision, nc_id, analysis_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+         (stock_lot_id, decision, statut_qualite_applique, motif, decideur, date_decision, nc_id, analysis_id, origine, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [b.stock_lot_id, b.decision, statut, b.motif || null, b.decideur || null,
-        b.date_decision || null, b.nc_id || null, b.analysis_id || null, user.id]
+        b.date_decision || null, b.nc_id || null, b.analysis_id || null,
+        b.origine === 'auto' ? 'auto' : 'manuel', user.id]
     );
     await tx.run('UPDATE stock_lots SET statut_qualite = $1 WHERE id = $2', [statut, b.stock_lot_id]);
     return rel;

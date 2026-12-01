@@ -1,5 +1,7 @@
 const { all, one, run } = require('../../db');
 const { mostSpecific, conformiteResultat, conformiteGlobale } = require('./qhse.conformite');
+const ncService = require('./qhse.nc.service');
+const liberationService = require('./qhse.liberation.service');
 
 // ---- Moteur de conformité (logique pure dans qhse.conformite.js) ----------------------------
 // Résout la spécification en vigueur pour un paramètre donné et un échantillon (produit / famille /
@@ -139,7 +141,98 @@ async function validateAnalysis(user, analysisId) {
     `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now() WHERE id = $3`,
     [conformiteGlobale(conformites), user.id, analysisId]
   );
-  return getAnalysisDetail(analysisId);
+  // Automatisme « par lot » : décision de libération ou ouverture de NC selon le verdict global de
+  // l'échantillon. Convenance — ne doit jamais faire échouer la validation elle-même.
+  let auto = null;
+  try { auto = await autoDecideLot(user, a.sample_id); }
+  catch (e) { console.error('[qhse] décision automatique du lot échouée :', e.message); }
+  const detail = await getAnalysisDetail(analysisId);
+  return auto ? { ...detail, auto } : detail;
+}
+
+// ---- Automatisme analyse → libération / non-conformité (décision par lot) --------------------
+// Déclenché à chaque validation. Ne statue que lorsque TOUTES les analyses de l'échantillon sont
+// validées : tout conforme → libération auto du lot de stock correspondant ; au moins une non
+// conforme → NC auto. Un verdict mixte (sans spéc / en attente, sans non-conformité) est laissé à
+// la décision manuelle. Jamais de doublon, jamais d'écrasement d'une décision manuelle.
+async function autoDecideLot(user, sampleId) {
+  const sample = await one('SELECT * FROM qhse_samples WHERE id = $1', [sampleId]);
+  if (!sample) return null;
+  const analyses = await all('SELECT id, statut, conformite FROM qhse_analyses WHERE sample_id = $1', [sampleId]);
+  if (!analyses.length) return null;
+  if (analyses.some(x => x.statut !== 'valide')) return null;            // on attend toutes les analyses
+  const verdicts = analyses.map(x => x.conformite);
+  if (verdicts.includes('non_conforme')) return autoCreateNC(user, sample, analyses);
+  if (verdicts.every(v => v === 'conforme')) return autoReleaseLot(user, sample, analyses);
+  return null;                                                           // mixte → décision manuelle
+}
+
+// Lot de stock correspondant à l'échantillon (même produit + même n° de lot). null si aucun.
+async function matchStockLot(sample) {
+  if (!sample.product_id || !sample.numero_lot) return null;
+  return one(
+    `SELECT id, numero_lot FROM stock_lots WHERE product_id = $1 AND numero_lot = $2
+      ORDER BY created_at DESC LIMIT 1`,
+    [sample.product_id, sample.numero_lot]
+  );
+}
+
+async function autoCreateNC(user, sample, analyses) {
+  const existing = await one(
+    `SELECT id, numero FROM qhse_nonconformities WHERE sample_id = $1 AND origine = 'auto' LIMIT 1`,
+    [sample.id]);
+  if (existing) return { type: 'nc_exists', numero: existing.numero };   // déjà ouverte / traitée
+  const bad = await all(
+    `SELECT t.libelle AS type_libelle, p.libelle AS param, p.unite, r.valeur_num, r.valeur_text
+       FROM qhse_results r
+       JOIN qhse_analyses a ON a.id = r.analysis_id
+       JOIN qhse_analysis_types t ON t.id = a.analysis_type_id
+       JOIN qhse_parameters p ON p.id = r.parameter_id
+      WHERE a.sample_id = $1 AND r.conformite = 'non_conforme'
+      ORDER BY t.libelle, p.ordre, p.libelle`, [sample.id]);
+  const lignes = bad.map(x => {
+    const val = x.valeur_num != null ? `${x.valeur_num}${x.unite ? ' ' + x.unite : ''}` : (x.valeur_text || '');
+    return `• ${x.type_libelle} — ${x.param}${val ? ' : ' + val : ''}`;
+  });
+  const description =
+    `Non-conformité détectée automatiquement au laboratoire (échantillon ${sample.numero || '?'}` +
+    `${sample.numero_lot ? ', lot ' + sample.numero_lot : ''}).\n` +
+    `Paramètres hors spécification :\n${lignes.join('\n') || '—'}`;
+  const ncAnalysis = analyses.find(x => x.conformite === 'non_conforme');
+  const lot = await matchStockLot(sample);
+  const nc = await ncService.createNC(user, {
+    date_detection: new Date().toISOString().slice(0, 10),
+    source: 'labo',
+    business_unit_id: sample.business_unit_id,
+    entity_id: sample.entity_id,
+    product_id: sample.product_id,
+    format_id: sample.format_id,
+    numero_lot: sample.numero_lot,
+    sample_id: sample.id,
+    analysis_id: ncAnalysis ? ncAnalysis.id : null,
+    stock_lot_id: lot ? lot.id : null,
+    description,
+    origine: 'auto',
+  });
+  return { type: 'nc_created', numero: nc.numero, nc_id: nc.id };
+}
+
+async function autoReleaseLot(user, sample, analyses) {
+  const lot = await matchStockLot(sample);
+  if (!lot) return { type: 'release_no_lot' };                           // rien à libérer en stock
+  const decisions = await all('SELECT origine FROM qhse_lot_releases WHERE stock_lot_id = $1', [lot.id]);
+  if (decisions.some(d => d.origine !== 'auto')) return { type: 'release_manual_exists' };  // décision manuelle → intacte
+  if (decisions.some(d => d.origine === 'auto')) return { type: 'release_exists' };          // déjà libéré auto
+  const anaId = analyses.length ? analyses[analyses.length - 1].id : null;
+  await liberationService.createRelease(user, {
+    stock_lot_id: lot.id,
+    decision: 'libere',
+    motif: `Libération automatique — toutes les analyses de l'échantillon ${sample.numero || ''} sont conformes.`,
+    date_decision: new Date().toISOString().slice(0, 10),
+    analysis_id: anaId,
+    origine: 'auto',
+  });
+  return { type: 'released', lot: lot.numero_lot };
 }
 
 // ---- Sections opératoires microbiologie (suspension mère, milieux, incubation) ---------------
