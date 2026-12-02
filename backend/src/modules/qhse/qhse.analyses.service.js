@@ -80,9 +80,8 @@ async function createAnalysis(user, b) {
   );
   const params = await all('SELECT id, type_resultat FROM qhse_parameters WHERE analysis_type_id = $1 AND actif = true ORDER BY ordre, libelle', [b.analysis_type_id]);
   for (const p of params) {
-    // Paramètre numérique : nature « numérique » par défaut pour que le champ Valeur soit saisissable
-    // d'emblée (sinon l'opérateur doit d'abord basculer « Nature du résultat » hors de « en attente »).
-    const flag = p.type_resultat === 'numerique' ? 'numerique' : 'en_attente';
+    // Nature par défaut selon le type de paramètre : numérique → « Quantitatif » ; sinon « Qualitatif ».
+    const flag = p.type_resultat === 'numerique' ? 'quantitatif' : 'qualitatif';
     await run('INSERT INTO qhse_results (analysis_id, parameter_id, result_flag) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a.id, p.id, flag]);
   }
   return getAnalysisDetail(a.id);
@@ -111,6 +110,14 @@ function defaultConclusion(verdict) {
     default: return 'Aucune spécification applicable : conformité non statuée.';
   }
 }
+// Une conclusion est « automatique » si elle est vide ou si elle correspond à l'un des textes
+// standard : dans ce cas elle doit suivre le verdict (y compris après réouverture + revalidation).
+// Seule une conclusion réellement rédigée par le laboratoire est préservée.
+const AUTO_CONCLUSIONS = ['conforme', 'non_conforme', 'en_attente', 'sans_spec'].map(defaultConclusion);
+function isAutoConclusion(text) {
+  const t = (text || '').trim();
+  return t === '' || AUTO_CONCLUSIONS.includes(t);
+}
 
 // Enregistre/ met à jour les résultats et recalcule la conformité (sans figer la version de spéc :
 // le figeage a lieu à la validation). Bloqué si l'analyse est déjà validée.
@@ -129,7 +136,7 @@ async function saveResults(user, analysisId, body) {
       `UPDATE qhse_results SET valeur_num = $1, valeur_text = $2, result_flag = $3, observation = $4, conformite = $5
         WHERE analysis_id = $6 AND parameter_id = $7`,
       [row.valeur_num === '' || row.valeur_num == null ? null : row.valeur_num,
-        row.valeur_text || null, row.result_flag || 'numerique', row.observation || null, conf,
+        row.valeur_text || null, row.result_flag || 'quantitatif', row.observation || null, conf,
         analysisId, row.parameter_id]
     );
   }
@@ -159,9 +166,10 @@ async function validateAnalysis(user, analysisId) {
     await run('UPDATE qhse_results SET conformite = $1, spec_id = $2 WHERE id = $3', [conf, spec ? spec.id : null, r.id]);
   }
   const verdict = conformiteGlobale(conformites);
-  // Conclusion auto si le laboratoire n'en a pas saisi une (retour métier). Une conclusion manuelle
-  // existante est préservée.
-  const conclusion = (a.conclusion && String(a.conclusion).trim()) ? a.conclusion : defaultConclusion(verdict);
+  // Conclusion auto qui SUIT le verdict (retour métier : un résultat hors critère ⇒ NON CONFORME et
+  // la conclusion suit). Une conclusion réellement rédigée par le labo est préservée ; une conclusion
+  // auto (vide ou texte standard, ex. après réouverture) est régénérée depuis le verdict courant.
+  const conclusion = isAutoConclusion(a.conclusion) ? defaultConclusion(verdict) : a.conclusion;
   await run(
     `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now(), conclusion = $3 WHERE id = $4`,
     [verdict, user.id, conclusion, analysisId]

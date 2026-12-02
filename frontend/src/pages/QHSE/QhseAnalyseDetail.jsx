@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 import QhseMicroForm from './QhseMicroForm';
 
-const FLAGS = ['numerique', 'non_detecte', 'inf_ld', 'inf_lq', 'invalide', 'en_attente'];
+const FLAGS = ['qualitatif', 'quantitatif', 'semi_quantitatif', 'en_attente', 'invalide', 'non_detecte', 'inf_ld', 'inf_lq'];
 
 // Message de suite de la validation : issue de l'automatisme « décision du lot » (libération / NC).
 function autoMessage(auto, t) {
@@ -91,7 +91,7 @@ export default function QhseAnalyseDetail() {
                 <td>{r.param_libelle}{r.unite ? ` (${r.unite})` : ''}</td>
                 <td>
                   {r.type_resultat === 'numerique'
-                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked} onChange={e => { const v = e.target.value; setRow(r.parameter_id, 'valeur_num', v); if (v !== '' && r.result_flag === 'en_attente') setRow(r.parameter_id, 'result_flag', 'numerique'); }} />
+                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked} onChange={e => { const v = e.target.value; setRow(r.parameter_id, 'valeur_num', v); if (v !== '' && r.result_flag === 'en_attente') setRow(r.parameter_id, 'result_flag', 'quantitatif'); }} />
                     : <input value={r.valeur_text ?? ''} disabled={locked} onChange={e => setRow(r.parameter_id, 'valeur_text', e.target.value)} />}
                 </td>
                 <td>

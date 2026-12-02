@@ -3,7 +3,10 @@
 const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY } = require('../../utils/pdf');
 
 const CONF = { conforme: 'Conforme', non_conforme: 'Non conforme', en_attente: 'En attente', sans_spec: 'Sans spécification' };
-const FLAG = { numerique: '', non_detecte: 'Non détecté', inf_ld: '< LD', inf_lq: '< LQ', invalide: 'Invalide', en_attente: 'En attente' };
+// Natures « sans valeur chiffrée » : on affiche le libellé à la place du résultat. Les natures mesurées
+// (quantitatif / semi-quantitatif / qualitatif / numerique legacy) affichent la valeur saisie.
+const FLAG = { non_detecte: 'Non détecté', inf_ld: '< LD', inf_lq: '< LQ', invalide: 'Invalide', en_attente: 'En attente' };
+const NO_VALUE_FLAGS = new Set(['non_detecte', 'inf_ld', 'inf_lq', 'invalide', 'en_attente']);
 const d = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
 
 const CONCLUSION = {
@@ -19,7 +22,7 @@ const numTrim = v => (v == null || v === '' ? null : String(Number(v)));
 // Résultat affiché : les métiers veulent 2 décimales par défaut (précision configurable par
 // paramètre via `precision_decimales`). Unité accolée. Les drapeaux (non détecté, < LD…) priment.
 function fmtResult(r) {
-  if (r.result_flag && r.result_flag !== 'numerique') return FLAG[r.result_flag] || '';
+  if (r.result_flag && NO_VALUE_FLAGS.has(r.result_flag)) return FLAG[r.result_flag] || '';
   if (r.valeur_num != null && r.valeur_num !== '') {
     const dec = r.precision_decimales != null ? Number(r.precision_decimales) : 2;
     const val = Number(r.valeur_num).toFixed(dec);
