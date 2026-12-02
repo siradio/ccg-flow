@@ -40,7 +40,7 @@ router.post('/analyses', requireCreate, async (req, res, next) => {
   try { res.status(201).json(await service.createAnalysis(req.user, req.body || {})); } catch (e) { next(e); }
 });
 router.put('/analyses/:id/results', requireCreate, async (req, res, next) => {
-  try { res.json(await service.saveResults(req.user, Number(req.params.id), (req.body && req.body.results) || [])); }
+  try { res.json(await service.saveResults(req.user, Number(req.params.id), req.body || {})); }
   catch (e) { next(e); }
 });
 router.post('/analyses/:id/validate', requireEdit, async (req, res, next) => {

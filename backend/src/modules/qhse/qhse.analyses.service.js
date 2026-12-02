@@ -101,9 +101,21 @@ async function getAnalysisDetail(id) {
   return { ...a, sample, results };
 }
 
+// Conclusion par défaut, dérivée du verdict global (retour métier : bloc de conclusion du bulletin).
+// Utilisée à la validation quand le laboratoire n'a pas saisi de conclusion manuelle.
+function defaultConclusion(verdict) {
+  switch (verdict) {
+    case 'conforme': return 'Produit CONFORME aux spécifications.';
+    case 'non_conforme': return 'Produit NON CONFORME aux spécifications.';
+    case 'en_attente': return 'Analyse en attente de résultats complémentaires.';
+    default: return 'Aucune spécification applicable : conformité non statuée.';
+  }
+}
+
 // Enregistre/ met à jour les résultats et recalcule la conformité (sans figer la version de spéc :
 // le figeage a lieu à la validation). Bloqué si l'analyse est déjà validée.
-async function saveResults(user, analysisId, rows) {
+async function saveResults(user, analysisId, body) {
+  const rows = (body && body.results) || [];
   const a = await one('SELECT * FROM qhse_analyses WHERE id = $1', [analysisId]);
   if (!a) throw httpError(404, 'Analyse introuvable.');
   if (a.statut === 'valide') throw httpError(409, 'Analyse déjà validée : non modifiable.');
@@ -120,6 +132,12 @@ async function saveResults(user, analysisId, rows) {
         row.valeur_text || null, row.result_flag || 'numerique', row.observation || null, conf,
         analysisId, row.parameter_id]
     );
+  }
+  // Conclusion : texte libre facultatif (laissé tel quel ; '' efface, undefined conserve).
+  const hasConclusion = body && Object.prototype.hasOwnProperty.call(body, 'conclusion');
+  if (hasConclusion) {
+    await run('UPDATE qhse_analyses SET conclusion = $1 WHERE id = $2',
+      [body.conclusion && String(body.conclusion).trim() ? String(body.conclusion).trim() : null, analysisId]);
   }
   await run('UPDATE qhse_analyses SET statut = $1, conformite = $2 WHERE id = $3',
     ['saisi', conformiteGlobale(conformites), analysisId]);
@@ -140,9 +158,13 @@ async function validateAnalysis(user, analysisId) {
     conformites.push(conf);
     await run('UPDATE qhse_results SET conformite = $1, spec_id = $2 WHERE id = $3', [conf, spec ? spec.id : null, r.id]);
   }
+  const verdict = conformiteGlobale(conformites);
+  // Conclusion auto si le laboratoire n'en a pas saisi une (retour métier). Une conclusion manuelle
+  // existante est préservée.
+  const conclusion = (a.conclusion && String(a.conclusion).trim()) ? a.conclusion : defaultConclusion(verdict);
   await run(
-    `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now() WHERE id = $3`,
-    [conformiteGlobale(conformites), user.id, analysisId]
+    `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now(), conclusion = $3 WHERE id = $4`,
+    [verdict, user.id, conclusion, analysisId]
   );
   // Automatisme « par lot » : décision de libération ou ouverture de NC selon le verdict global de
   // l'échantillon. Convenance — ne doit jamais faire échouer la validation elle-même.
@@ -314,9 +336,21 @@ async function getAnalysisForPdf(id) {
        LEFT JOIN qhse_formats f ON f.id = s.format_id
       WHERE s.id = $1`, [a.sample_id]);
   const results = await all(
-    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre
-       FROM qhse_results r JOIN qhse_parameters p ON p.id = r.parameter_id
+    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre, p.methode, p.precision_decimales,
+            sp.seuil_min, sp.seuil_max, sp.critere
+       FROM qhse_results r
+       JOIN qhse_parameters p ON p.id = r.parameter_id
+       LEFT JOIN qhse_specifications sp ON sp.id = r.spec_id
       WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [id]);
+  // Pour une analyse non encore validée, la spéc n'est pas figée (spec_id NULL) : on résout la
+  // spéc en vigueur afin d'afficher quand même le critère sur le bulletin provisoire.
+  const sampleCtx = await sampleWithCategory(a.sample_id);
+  for (const r of results) {
+    if (r.spec_id == null) {
+      const spec = await resolveSpec(r.parameter_id, sampleCtx);
+      if (spec) { r.seuil_min = spec.seuil_min; r.seuil_max = spec.seuil_max; r.critere = spec.critere; }
+    }
+  }
   return {
     analysis: a, sample, results,
     techNom: a.tech_prenom ? `${a.tech_prenom} ${a.tech_nom}` : null,

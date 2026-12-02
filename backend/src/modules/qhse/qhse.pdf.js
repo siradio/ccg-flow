@@ -6,18 +6,54 @@ const CONF = { conforme: 'Conforme', non_conforme: 'Non conforme', en_attente: '
 const FLAG = { numerique: '', non_detecte: 'Non détecté', inf_ld: '< LD', inf_lq: '< LQ', invalide: 'Invalide', en_attente: 'En attente' };
 const d = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
 
+const CONCLUSION = {
+  conforme: 'Produit CONFORME aux spécifications.',
+  non_conforme: 'Produit NON CONFORME aux spécifications.',
+  en_attente: 'Analyse en attente de résultats complémentaires.',
+  sans_spec: 'Aucune spécification applicable : conformité non statuée.',
+};
+
+// Nombre « propre » : retire les zéros de fin (3.7000 → 3.7), pour afficher les seuils (critère).
+const numTrim = v => (v == null || v === '' ? null : String(Number(v)));
+
+// Résultat affiché : les métiers veulent 2 décimales par défaut (précision configurable par
+// paramètre via `precision_decimales`). Unité accolée. Les drapeaux (non détecté, < LD…) priment.
+function fmtResult(r) {
+  if (r.result_flag && r.result_flag !== 'numerique') return FLAG[r.result_flag] || '';
+  if (r.valeur_num != null && r.valeur_num !== '') {
+    const dec = r.precision_decimales != null ? Number(r.precision_decimales) : 2;
+    const val = Number(r.valeur_num).toFixed(dec);
+    return r.unite ? `${val} ${r.unite}` : val;
+  }
+  return r.valeur_text || '—';
+}
+
+// Critère affiché : critère qualitatif (texte) prioritaire, sinon encadrement numérique des seuils.
+function fmtCritere(r) {
+  if (r.critere && String(r.critere).trim()) return String(r.critere).trim();
+  const min = numTrim(r.seuil_min);
+  const max = numTrim(r.seuil_max);
+  const u = r.unite ? ` ${r.unite}` : '';
+  if (min != null && max != null) return `${min} – ${max}${u}`;
+  if (max != null) return `≤ ${max}${u}`;
+  if (min != null) return `≥ ${min}${u}`;
+  return '—';
+}
+
 async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom, validatorNom }) {
   return renderPdf(doc => {
     renderLetterhead(doc, "Bulletin d'analyse", null);
 
-    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Échantillon');
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
     doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
     [
       ['N° échantillon', sample.numero || '—'],
       ['Produit', sample.product_nom || sample.nature || '—'],
       ['Format', sample.format_libelle || '—'],
       ['N° de lot', sample.numero_lot || '—'],
-      ['DP / DE', `${d(sample.dp)} / ${d(sample.de)}`],
+      ['Date de production', d(sample.dp)],
+      ["Date d'expiration", d(sample.de)],
+      ['Motif', sample.motif || '—'],
       ["Type d'analyse", analysis.type_libelle || '—'],
       ['Technicien', techNom || '—'],
       ["Date d'analyse", d(analysis.date_analyse)],
@@ -29,22 +65,28 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
     doc.fillColor('black').font('Helvetica').moveDown(0.4);
 
     const cols = [
-      { label: 'Paramètre', key: 'param', width: 150 },
-      { label: 'Résultat', key: 'valeur', width: 90 },
-      { label: 'Unité', key: 'unite', width: 70 },
-      { label: 'Conformité', key: 'conf', width: 95, align: 'center' },
-      { label: 'Observation', key: 'obs', width: 90 },
+      { label: 'Paramètre', key: 'param', width: 135 },
+      { label: 'Résultat', key: 'valeur', width: 85 },
+      { label: 'Critère', key: 'critere', width: 95 },
+      { label: 'Méthode', key: 'methode', width: 90 },
+      { label: 'Conformité', key: 'conf', width: 90, align: 'center' },
     ];
     const rows = results.map(r => ({
       param: r.param_libelle,
-      valeur: (r.result_flag && r.result_flag !== 'numerique')
-        ? (FLAG[r.result_flag] || '')
-        : (r.valeur_num != null ? String(r.valeur_num) : (r.valeur_text || '—')),
-      unite: r.unite || '',
+      valeur: fmtResult(r),
+      critere: fmtCritere(r),
+      methode: r.methode || '—',
       conf: CONF[r.conformite] || '—',
-      obs: r.observation || '',
     }));
     simpleTable(doc, cols, rows);
+
+    // Conclusion (retour métier) : saisie du laboratoire, ou valeur par défaut selon le verdict.
+    const conclusion = (analysis.conclusion && String(analysis.conclusion).trim())
+      ? String(analysis.conclusion).trim()
+      : (CONCLUSION[analysis.conformite] || CONCLUSION.sans_spec);
+    doc.moveDown(0.6);
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Conclusion');
+    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(conclusion);
 
     doc.moveDown(0.6).fontSize(9);
     if (analysis.statut === 'valide') {
