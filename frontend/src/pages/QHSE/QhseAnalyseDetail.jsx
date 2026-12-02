@@ -61,6 +61,11 @@ export default function QhseAnalyseDetail() {
       setMsg(t('qhse.ana.validated') + autoMessage(r.data.auto, t));
     } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
+  async function reopen() {
+    setMsg(''); setErr('');
+    try { const r = await client.post(`/qhse/analyses/analyses/${id}/reopen`); apply(r.data); setMsg(t('qhse.ana.reopened')); }
+    catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
+  }
 
   if (!a) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;
   return (
@@ -85,7 +90,7 @@ export default function QhseAnalyseDetail() {
                 <td>{r.param_libelle}{r.unite ? ` (${r.unite})` : ''}</td>
                 <td>
                   {r.type_resultat === 'numerique'
-                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked || r.result_flag !== 'numerique'} onChange={e => setRow(r.parameter_id, 'valeur_num', e.target.value)} />
+                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked} onChange={e => { const v = e.target.value; setRow(r.parameter_id, 'valeur_num', v); if (v !== '' && r.result_flag === 'en_attente') setRow(r.parameter_id, 'result_flag', 'numerique'); }} />
                     : <input value={r.valeur_text ?? ''} disabled={locked} onChange={e => setRow(r.parameter_id, 'valeur_text', e.target.value)} />}
                 </td>
                 <td>
@@ -108,6 +113,7 @@ export default function QhseAnalyseDetail() {
       <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
         {!locked && <button className="btn btn-primary" onClick={save}>{t('qhse.ana.save')}</button>}
         {!locked && canValidate && <button className="btn btn-secondary" onClick={validate}>{t('qhse.ana.validate')}</button>}
+        {locked && canValidate && <button className="btn btn-secondary" onClick={reopen}>{t('qhse.ana.reopen')}</button>}
         <button className="btn btn-secondary" onClick={() => openAuthenticatedFile(`/qhse/analyses/analyses/${id}/pdf`)}>{t('qhse.ana.pdf')}</button>
       </div>
       <p style={{ marginTop: 14 }}><Link to={`/qhse/analyses/echantillon/${a.sample_id}`}>← {t('qhse.ana.backSample')}</Link></p>
