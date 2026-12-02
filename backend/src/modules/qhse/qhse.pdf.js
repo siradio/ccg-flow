@@ -64,21 +64,7 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
       .text(`Conformité globale : ${CONF[analysis.conformite] || '—'}`);
     doc.fillColor('black').font('Helvetica').moveDown(0.4);
 
-    const cols = [
-      { label: 'Paramètre', key: 'param', width: 135 },
-      { label: 'Résultat', key: 'valeur', width: 85 },
-      { label: 'Critère', key: 'critere', width: 95 },
-      { label: 'Méthode', key: 'methode', width: 90 },
-      { label: 'Conformité', key: 'conf', width: 90, align: 'center' },
-    ];
-    const rows = results.map(r => ({
-      param: r.param_libelle,
-      valeur: fmtResult(r),
-      critere: fmtCritere(r),
-      methode: r.methode || '—',
-      conf: CONF[r.conformite] || '—',
-    }));
-    simpleTable(doc, cols, rows);
+    simpleTable(doc, RESULT_COLS, results.map(resultRow));
 
     // Conclusion (retour métier) : saisie du laboratoire, ou valeur par défaut selon le verdict.
     const conclusion = (analysis.conclusion && String(analysis.conclusion).trim())
@@ -98,4 +84,60 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
   }, { footerNote: "Bulletin d'analyse — généré automatiquement" });
 }
 
-module.exports = { generateAnalysisBulletinPdf };
+// Colonnes partagées des tableaux de résultats (bulletin unitaire + certificat consolidé).
+const RESULT_COLS = [
+  { label: 'Paramètre', key: 'param', width: 135 },
+  { label: 'Résultat', key: 'valeur', width: 85 },
+  { label: 'Critère', key: 'critere', width: 95 },
+  { label: 'Méthode', key: 'methode', width: 90 },
+  { label: 'Conformité', key: 'conf', width: 90, align: 'center' },
+];
+const resultRow = r => ({
+  param: r.param_libelle,
+  valeur: fmtResult(r),
+  critere: fmtCritere(r),
+  methode: r.methode || '—',
+  conf: CONF[r.conformite] || '—',
+});
+
+// Certificat d'analyse CONSOLIDÉ par échantillon : informations générales (une fois) + un tableau
+// par type d'analyse validé + conformité globale et conclusion du lot. Document en français.
+async function generateSampleCertificatePdf({ sample, sections, globalConformite, conclusion, techNom, validatorNom, validatedAt }) {
+  return renderPdf(doc => {
+    renderLetterhead(doc, "Certificat d'analyse", null);
+
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
+    doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
+    [
+      ['N° échantillon', sample.numero || '—'],
+      ['Produit', sample.product_nom || sample.nature || '—'],
+      ['Format', sample.format_libelle || '—'],
+      ['N° de lot', sample.numero_lot || '—'],
+      ['Date de production', d(sample.dp)],
+      ["Date d'expiration", d(sample.de)],
+      ['Motif', sample.motif || '—'],
+      ['Technicien(s)', techNom || '—'],
+    ].forEach(([k, v]) => doc.text(`${k} : ${v}`));
+
+    doc.moveDown(0.5);
+    (sections || []).forEach(sec => {
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(sec.titre || 'Analyse');
+      doc.fillColor('black').font('Helvetica').moveDown(0.2);
+      simpleTable(doc, RESULT_COLS, (sec.results || []).map(resultRow));
+      doc.moveDown(0.5);
+    });
+
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY)
+      .text(`Conformité globale du lot : ${CONF[globalConformite] || '—'}`);
+    doc.fillColor('black').font('Helvetica').moveDown(0.3);
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Conclusion');
+    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2)
+      .text((conclusion && String(conclusion).trim()) ? String(conclusion).trim() : '—');
+
+    doc.moveDown(0.6).fontSize(9).fillColor(MUTED_GRAY)
+      .text(`Validé par ${validatorNom || '—'}${validatedAt ? ' le ' + d(validatedAt) : ''}`);
+    doc.fillColor('black');
+  }, { footerNote: "Certificat d'analyse — généré automatiquement" });
+}
+
+module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf };

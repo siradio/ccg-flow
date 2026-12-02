@@ -317,6 +317,25 @@ async function saveMicroOps(user, analysisId, b) {
   return getMicroOps(analysisId);
 }
 
+// Résultats d'une analyse enrichis de la spécification (critère). spec_id figé à la validation ;
+// sinon on résout la spéc en vigueur (bulletin provisoire). Partagé bulletin unitaire / certificat.
+async function resultsWithSpec(analysisId, sampleCtx) {
+  const results = await all(
+    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre, p.methode, p.precision_decimales,
+            sp.seuil_min, sp.seuil_max, sp.critere
+       FROM qhse_results r
+       JOIN qhse_parameters p ON p.id = r.parameter_id
+       LEFT JOIN qhse_specifications sp ON sp.id = r.spec_id
+      WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [analysisId]);
+  for (const r of results) {
+    if (r.spec_id == null) {
+      const spec = await resolveSpec(r.parameter_id, sampleCtx);
+      if (spec) { r.seuil_min = spec.seuil_min; r.seuil_max = spec.seuil_max; r.critere = spec.critere; }
+    }
+  }
+  return results;
+}
+
 // Données complètes d'une analyse pour le bulletin PDF (noms résolus).
 async function getAnalysisForPdf(id) {
   const a = await one(
@@ -335,26 +354,61 @@ async function getAnalysisForPdf(id) {
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
       WHERE s.id = $1`, [a.sample_id]);
-  const results = await all(
-    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre, p.methode, p.precision_decimales,
-            sp.seuil_min, sp.seuil_max, sp.critere
-       FROM qhse_results r
-       JOIN qhse_parameters p ON p.id = r.parameter_id
-       LEFT JOIN qhse_specifications sp ON sp.id = r.spec_id
-      WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [id]);
-  // Pour une analyse non encore validée, la spéc n'est pas figée (spec_id NULL) : on résout la
-  // spéc en vigueur afin d'afficher quand même le critère sur le bulletin provisoire.
   const sampleCtx = await sampleWithCategory(a.sample_id);
-  for (const r of results) {
-    if (r.spec_id == null) {
-      const spec = await resolveSpec(r.parameter_id, sampleCtx);
-      if (spec) { r.seuil_min = spec.seuil_min; r.seuil_max = spec.seuil_max; r.critere = spec.critere; }
-    }
-  }
+  const results = await resultsWithSpec(id, sampleCtx);
   return {
     analysis: a, sample, results,
     techNom: a.tech_prenom ? `${a.tech_prenom} ${a.tech_nom}` : null,
     validatorNom: a.val_prenom ? `${a.val_prenom} ${a.val_nom}` : null,
+  };
+}
+
+// Certificat consolidé PAR ÉCHANTILLON : regroupe toutes les analyses VALIDÉES de l'échantillon en
+// un seul document (une section par type d'analyse). null si l'échantillon n'existe pas ;
+// { empty:true } s'il n'a aucune analyse validée. Conclusion = verdict global du lot.
+async function getSampleCertificate(sampleId) {
+  const sample = await one(
+    `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle, ent.code AS entite_code
+       FROM qhse_samples s
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN qhse_formats f ON f.id = s.format_id
+       LEFT JOIN entities ent ON ent.id = s.entity_id
+      WHERE s.id = $1`, [sampleId]);
+  if (!sample) return null;
+  const analyses = await all(
+    `SELECT a.*, t.libelle AS type_libelle, t.ordre AS type_ordre,
+            e.prenom AS tech_prenom, e.nom AS tech_nom,
+            vu.prenom AS val_prenom, vu.nom AS val_nom
+       FROM qhse_analyses a
+       JOIN qhse_analysis_types t ON t.id = a.analysis_type_id
+       LEFT JOIN employees e ON e.id = a.technicien_id
+       LEFT JOIN users vu ON vu.id = a.validated_by
+      WHERE a.sample_id = $1 AND a.statut = 'valide'
+      ORDER BY t.ordre, t.libelle`, [sampleId]);
+  if (!analyses.length) return { empty: true };
+  const sampleCtx = await sampleWithCategory(sampleId);
+  const sections = [];
+  const verdicts = [];
+  const techs = new Set();
+  let lastValidatedAt = null, validatorNom = null;
+  for (const a of analyses) {
+    const results = await resultsWithSpec(a.id, sampleCtx);
+    sections.push({ titre: a.type_libelle, results });
+    verdicts.push(a.conformite);
+    if (a.tech_prenom) techs.add(`${a.tech_prenom} ${a.tech_nom}`);
+    if (a.validated_at && (!lastValidatedAt || a.validated_at > lastValidatedAt)) {
+      lastValidatedAt = a.validated_at;
+      validatorNom = a.val_prenom ? `${a.val_prenom} ${a.val_nom}` : null;
+    }
+  }
+  const globalConformite = conformiteGlobale(verdicts);
+  // Conclusion du certificat : conclusion manuelle reprise si une seule analyse en porte une de non
+  // standard, sinon verdict global. On garde simple : verdict global du lot.
+  const conclusion = defaultConclusion(globalConformite);
+  return {
+    sample, sections, globalConformite, conclusion,
+    techNom: techs.size ? [...techs].join(', ') : null,
+    validatorNom, validatedAt: lastValidatedAt,
   };
 }
 
@@ -363,5 +417,5 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 module.exports = {
   listSamples, createSample, getSampleDetail,
   createAnalysis, getAnalysisDetail, saveResults, validateAnalysis, reopenAnalysis, getAnalysisForPdf,
-  getMicroOps, saveMicroOps,
+  getSampleCertificate, getMicroOps, saveMicroOps,
 };
