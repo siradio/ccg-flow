@@ -78,9 +78,12 @@ async function createAnalysis(user, b) {
      VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
     [b.sample_id, b.analysis_type_id, b.technicien_id || null, b.date_analyse || null, parent ? parent.entity_id : null, user.id]
   );
-  const params = await all('SELECT id FROM qhse_parameters WHERE analysis_type_id = $1 AND actif = true ORDER BY ordre, libelle', [b.analysis_type_id]);
+  const params = await all('SELECT id, type_resultat FROM qhse_parameters WHERE analysis_type_id = $1 AND actif = true ORDER BY ordre, libelle', [b.analysis_type_id]);
   for (const p of params) {
-    await run('INSERT INTO qhse_results (analysis_id, parameter_id, result_flag) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a.id, p.id, 'en_attente']);
+    // Paramètre numérique : nature « numérique » par défaut pour que le champ Valeur soit saisissable
+    // d'emblée (sinon l'opérateur doit d'abord basculer « Nature du résultat » hors de « en attente »).
+    const flag = p.type_resultat === 'numerique' ? 'numerique' : 'en_attente';
+    await run('INSERT INTO qhse_results (analysis_id, parameter_id, result_flag) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a.id, p.id, flag]);
   }
   return getAnalysisDetail(a.id);
 }
@@ -235,6 +238,17 @@ async function autoReleaseLot(user, sample, analyses) {
   return { type: 'released', lot: lot.numero_lot };
 }
 
+// Réouverture (dé-validation) d'une analyse validée, pour correction. Réservée au niveau édition
+// (voir routes). Repasse en « saisi » et efface la traçabilité de validation ; les résultats saisis
+// sont conservés et redeviennent modifiables. Une nouvelle validation re-figera les spécifications.
+async function reopenAnalysis(user, analysisId) {
+  const a = await one('SELECT statut FROM qhse_analyses WHERE id = $1', [analysisId]);
+  if (!a) throw httpError(404, 'Analyse introuvable.');
+  if (a.statut !== 'valide') throw httpError(400, "L'analyse n'est pas validée.");
+  await run(`UPDATE qhse_analyses SET statut = 'saisi', validated_by = NULL, validated_at = NULL WHERE id = $1`, [analysisId]);
+  return getAnalysisDetail(analysisId);
+}
+
 // ---- Sections opératoires microbiologie (suspension mère, milieux, incubation) ---------------
 const boolOrNull = v => (v === '' || v == null ? null : (v === true || v === 'true'));
 
@@ -314,6 +328,6 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 
 module.exports = {
   listSamples, createSample, getSampleDetail,
-  createAnalysis, getAnalysisDetail, saveResults, validateAnalysis, getAnalysisForPdf,
+  createAnalysis, getAnalysisDetail, saveResults, validateAnalysis, reopenAnalysis, getAnalysisForPdf,
   getMicroOps, saveMicroOps,
 };
