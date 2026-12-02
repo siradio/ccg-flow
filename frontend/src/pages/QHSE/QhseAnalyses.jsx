@@ -17,8 +17,19 @@ export default function QhseAnalyses() {
   const [bus, setBus] = useState([]);
   const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
+  const [onlyFinished, setOnlyFinished] = useState(true); // défaut : ne proposer que les produits finis
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+
+  // Liste proposée dans le sélecteur Produit : produits finis uniquement par défaut (type_article),
+  // ou tous les produits. Le champ reste recherchable (filtrage à la frappe via SearchableSelect).
+  const productOptions = onlyFinished ? products.filter(p => p.type_article === 'produit_fini') : products;
+  // Changement de filtre : si le produit sélectionné sort de la liste proposée, on l'efface.
+  function switchFinished(v) {
+    setOnlyFinished(v);
+    const pool = v ? products.filter(p => p.type_article === 'produit_fini') : products;
+    if (f.product_id && !pool.some(p => String(p.id) === String(f.product_id))) set('product_id', '');
+  }
 
   const load = () => client.get('/qhse/analyses/samples').then(r => setSamples(r.data)).catch(() => {});
   useEffect(() => {
@@ -47,7 +58,17 @@ export default function QhseAnalyses() {
           {err && <div className="alert alert-danger">{err}</div>}
           <form onSubmit={create} className="form-grid" style={{ maxWidth: 'none' }}>
             <label className="field">{t('qhse.ana.product')} *
-              <SearchableSelect value={f.product_id} onChange={v => set('product_id', v ?? '')} options={products}
+              <div style={{ display: 'flex', gap: 16, margin: '2px 0 6px', fontSize: 13, fontWeight: 400 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                  <input type="radio" name="prodScope" checked={onlyFinished} onChange={() => switchFinished(true)} />
+                  {t('qhse.ana.onlyFinished')}
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                  <input type="radio" name="prodScope" checked={!onlyFinished} onChange={() => switchFinished(false)} />
+                  {t('qhse.ana.allProducts')}
+                </label>
+              </div>
+              <SearchableSelect value={f.product_id} onChange={v => set('product_id', v ?? '')} options={productOptions}
                 getLabel={p => p.designation} getSearch={p => `${p.designation} ${p.code || ''}`} placeholder={t('qhse.ana.product')} />
             </label>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

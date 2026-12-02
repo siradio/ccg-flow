@@ -6,6 +6,13 @@ import { useAuth } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
+async function openAuthenticatedFile(path) {
+  const res = await client.get(path, { responseType: 'blob' });
+  const url = URL.createObjectURL(res.data);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 // Détail d'un échantillon : informations + ses analyses + ajout d'une analyse (par type).
 export default function QhseSampleDetail() {
   const { id } = useParams();
@@ -28,6 +35,7 @@ export default function QhseSampleDetail() {
   }
 
   if (!s) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;
+  const hasValidated = (s.analyses || []).some(a => a.statut === 'valide');
   return (
     <div>
       <QhseSubnav />
@@ -41,12 +49,18 @@ export default function QhseSampleDetail() {
         <div className="kv"><b>{t('qhse.ana.motif')}</b><span>{s.motif || '—'}</span></div>
       </div>
 
-      <div className="form-inline" style={{ marginBottom: 12, gap: 8 }}>
+      <div className="form-inline" style={{ marginBottom: 12, gap: 8, alignItems: 'center' }}>
         <select value={typeId} onChange={e => setTypeId(e.target.value)}>
           <option value="">{t('qhse.ana.addType')}</option>
           {types.map(x => <option key={x.id} value={x.id}>{x.libelle}</option>)}
         </select>
         <button className="btn btn-secondary btn-sm" onClick={addAnalysis} disabled={!typeId}>{t('qhse.ana.addAnalysis')}</button>
+        {hasValidated && (
+          <button className="btn btn-secondary btn-sm" style={{ marginLeft: 'auto' }}
+            onClick={() => openAuthenticatedFile(`/qhse/analyses/samples/${id}/certificate`)}>
+            {t('qhse.ana.certificate')}
+          </button>
+        )}
       </div>
 
       <div className="table-wrap">

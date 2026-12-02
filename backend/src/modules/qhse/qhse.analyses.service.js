@@ -80,9 +80,8 @@ async function createAnalysis(user, b) {
   );
   const params = await all('SELECT id, type_resultat FROM qhse_parameters WHERE analysis_type_id = $1 AND actif = true ORDER BY ordre, libelle', [b.analysis_type_id]);
   for (const p of params) {
-    // Paramètre numérique : nature « numérique » par défaut pour que le champ Valeur soit saisissable
-    // d'emblée (sinon l'opérateur doit d'abord basculer « Nature du résultat » hors de « en attente »).
-    const flag = p.type_resultat === 'numerique' ? 'numerique' : 'en_attente';
+    // Nature par défaut selon le type de paramètre : numérique → « Quantitatif » ; sinon « Qualitatif ».
+    const flag = p.type_resultat === 'numerique' ? 'quantitatif' : 'qualitatif';
     await run('INSERT INTO qhse_results (analysis_id, parameter_id, result_flag) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a.id, p.id, flag]);
   }
   return getAnalysisDetail(a.id);
@@ -101,9 +100,29 @@ async function getAnalysisDetail(id) {
   return { ...a, sample, results };
 }
 
+// Conclusion par défaut, dérivée du verdict global (retour métier : bloc de conclusion du bulletin).
+// Utilisée à la validation quand le laboratoire n'a pas saisi de conclusion manuelle.
+function defaultConclusion(verdict) {
+  switch (verdict) {
+    case 'conforme': return 'Produit CONFORME aux spécifications.';
+    case 'non_conforme': return 'Produit NON CONFORME aux spécifications.';
+    case 'en_attente': return 'Analyse en attente de résultats complémentaires.';
+    default: return 'Aucune spécification applicable : conformité non statuée.';
+  }
+}
+// Une conclusion est « automatique » si elle est vide ou si elle correspond à l'un des textes
+// standard : dans ce cas elle doit suivre le verdict (y compris après réouverture + revalidation).
+// Seule une conclusion réellement rédigée par le laboratoire est préservée.
+const AUTO_CONCLUSIONS = ['conforme', 'non_conforme', 'en_attente', 'sans_spec'].map(defaultConclusion);
+function isAutoConclusion(text) {
+  const t = (text || '').trim();
+  return t === '' || AUTO_CONCLUSIONS.includes(t);
+}
+
 // Enregistre/ met à jour les résultats et recalcule la conformité (sans figer la version de spéc :
 // le figeage a lieu à la validation). Bloqué si l'analyse est déjà validée.
-async function saveResults(user, analysisId, rows) {
+async function saveResults(user, analysisId, body) {
+  const rows = (body && body.results) || [];
   const a = await one('SELECT * FROM qhse_analyses WHERE id = $1', [analysisId]);
   if (!a) throw httpError(404, 'Analyse introuvable.');
   if (a.statut === 'valide') throw httpError(409, 'Analyse déjà validée : non modifiable.');
@@ -117,9 +136,15 @@ async function saveResults(user, analysisId, rows) {
       `UPDATE qhse_results SET valeur_num = $1, valeur_text = $2, result_flag = $3, observation = $4, conformite = $5
         WHERE analysis_id = $6 AND parameter_id = $7`,
       [row.valeur_num === '' || row.valeur_num == null ? null : row.valeur_num,
-        row.valeur_text || null, row.result_flag || 'numerique', row.observation || null, conf,
+        row.valeur_text || null, row.result_flag || 'quantitatif', row.observation || null, conf,
         analysisId, row.parameter_id]
     );
+  }
+  // Conclusion : texte libre facultatif (laissé tel quel ; '' efface, undefined conserve).
+  const hasConclusion = body && Object.prototype.hasOwnProperty.call(body, 'conclusion');
+  if (hasConclusion) {
+    await run('UPDATE qhse_analyses SET conclusion = $1 WHERE id = $2',
+      [body.conclusion && String(body.conclusion).trim() ? String(body.conclusion).trim() : null, analysisId]);
   }
   await run('UPDATE qhse_analyses SET statut = $1, conformite = $2 WHERE id = $3',
     ['saisi', conformiteGlobale(conformites), analysisId]);
@@ -140,9 +165,14 @@ async function validateAnalysis(user, analysisId) {
     conformites.push(conf);
     await run('UPDATE qhse_results SET conformite = $1, spec_id = $2 WHERE id = $3', [conf, spec ? spec.id : null, r.id]);
   }
+  const verdict = conformiteGlobale(conformites);
+  // Conclusion auto qui SUIT le verdict (retour métier : un résultat hors critère ⇒ NON CONFORME et
+  // la conclusion suit). Une conclusion réellement rédigée par le labo est préservée ; une conclusion
+  // auto (vide ou texte standard, ex. après réouverture) est régénérée depuis le verdict courant.
+  const conclusion = isAutoConclusion(a.conclusion) ? defaultConclusion(verdict) : a.conclusion;
   await run(
-    `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now() WHERE id = $3`,
-    [conformiteGlobale(conformites), user.id, analysisId]
+    `UPDATE qhse_analyses SET statut = 'valide', conformite = $1, validated_by = $2, validated_at = now(), conclusion = $3 WHERE id = $4`,
+    [verdict, user.id, conclusion, analysisId]
   );
   // Automatisme « par lot » : décision de libération ou ouverture de NC selon le verdict global de
   // l'échantillon. Convenance — ne doit jamais faire échouer la validation elle-même.
@@ -295,6 +325,25 @@ async function saveMicroOps(user, analysisId, b) {
   return getMicroOps(analysisId);
 }
 
+// Résultats d'une analyse enrichis de la spécification (critère). spec_id figé à la validation ;
+// sinon on résout la spéc en vigueur (bulletin provisoire). Partagé bulletin unitaire / certificat.
+async function resultsWithSpec(analysisId, sampleCtx) {
+  const results = await all(
+    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre, p.methode, p.precision_decimales,
+            sp.seuil_min, sp.seuil_max, sp.critere
+       FROM qhse_results r
+       JOIN qhse_parameters p ON p.id = r.parameter_id
+       LEFT JOIN qhse_specifications sp ON sp.id = r.spec_id
+      WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [analysisId]);
+  for (const r of results) {
+    if (r.spec_id == null) {
+      const spec = await resolveSpec(r.parameter_id, sampleCtx);
+      if (spec) { r.seuil_min = spec.seuil_min; r.seuil_max = spec.seuil_max; r.critere = spec.critere; }
+    }
+  }
+  return results;
+}
+
 // Données complètes d'une analyse pour le bulletin PDF (noms résolus).
 async function getAnalysisForPdf(id) {
   const a = await one(
@@ -313,14 +362,61 @@ async function getAnalysisForPdf(id) {
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
       WHERE s.id = $1`, [a.sample_id]);
-  const results = await all(
-    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre
-       FROM qhse_results r JOIN qhse_parameters p ON p.id = r.parameter_id
-      WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [id]);
+  const sampleCtx = await sampleWithCategory(a.sample_id);
+  const results = await resultsWithSpec(id, sampleCtx);
   return {
     analysis: a, sample, results,
     techNom: a.tech_prenom ? `${a.tech_prenom} ${a.tech_nom}` : null,
     validatorNom: a.val_prenom ? `${a.val_prenom} ${a.val_nom}` : null,
+  };
+}
+
+// Certificat consolidé PAR ÉCHANTILLON : regroupe toutes les analyses VALIDÉES de l'échantillon en
+// un seul document (une section par type d'analyse). null si l'échantillon n'existe pas ;
+// { empty:true } s'il n'a aucune analyse validée. Conclusion = verdict global du lot.
+async function getSampleCertificate(sampleId) {
+  const sample = await one(
+    `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle, ent.code AS entite_code
+       FROM qhse_samples s
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN qhse_formats f ON f.id = s.format_id
+       LEFT JOIN entities ent ON ent.id = s.entity_id
+      WHERE s.id = $1`, [sampleId]);
+  if (!sample) return null;
+  const analyses = await all(
+    `SELECT a.*, t.libelle AS type_libelle, t.ordre AS type_ordre,
+            e.prenom AS tech_prenom, e.nom AS tech_nom,
+            vu.prenom AS val_prenom, vu.nom AS val_nom
+       FROM qhse_analyses a
+       JOIN qhse_analysis_types t ON t.id = a.analysis_type_id
+       LEFT JOIN employees e ON e.id = a.technicien_id
+       LEFT JOIN users vu ON vu.id = a.validated_by
+      WHERE a.sample_id = $1 AND a.statut = 'valide'
+      ORDER BY t.ordre, t.libelle`, [sampleId]);
+  if (!analyses.length) return { empty: true };
+  const sampleCtx = await sampleWithCategory(sampleId);
+  const sections = [];
+  const verdicts = [];
+  const techs = new Set();
+  let lastValidatedAt = null, validatorNom = null;
+  for (const a of analyses) {
+    const results = await resultsWithSpec(a.id, sampleCtx);
+    sections.push({ titre: a.type_libelle, results });
+    verdicts.push(a.conformite);
+    if (a.tech_prenom) techs.add(`${a.tech_prenom} ${a.tech_nom}`);
+    if (a.validated_at && (!lastValidatedAt || a.validated_at > lastValidatedAt)) {
+      lastValidatedAt = a.validated_at;
+      validatorNom = a.val_prenom ? `${a.val_prenom} ${a.val_nom}` : null;
+    }
+  }
+  const globalConformite = conformiteGlobale(verdicts);
+  // Conclusion du certificat : conclusion manuelle reprise si une seule analyse en porte une de non
+  // standard, sinon verdict global. On garde simple : verdict global du lot.
+  const conclusion = defaultConclusion(globalConformite);
+  return {
+    sample, sections, globalConformite, conclusion,
+    techNom: techs.size ? [...techs].join(', ') : null,
+    validatorNom, validatedAt: lastValidatedAt,
   };
 }
 
@@ -329,5 +425,5 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 module.exports = {
   listSamples, createSample, getSampleDetail,
   createAnalysis, getAnalysisDetail, saveResults, validateAnalysis, reopenAnalysis, getAnalysisForPdf,
-  getMicroOps, saveMicroOps,
+  getSampleCertificate, getMicroOps, saveMicroOps,
 };

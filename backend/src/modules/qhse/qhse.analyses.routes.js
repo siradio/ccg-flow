@@ -4,7 +4,7 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModule, requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.analyses.service');
-const { generateAnalysisBulletinPdf } = require('./qhse.pdf');
+const { generateAnalysisBulletinPdf, generateSampleCertificatePdf } = require('./qhse.pdf');
 
 const router = express.Router();
 const SUB = 'qhse.labo';
@@ -27,6 +27,18 @@ router.get('/samples/:id', requireRead, async (req, res, next) => {
 router.post('/samples', requireCreate, async (req, res, next) => {
   try { res.status(201).json(await service.createSample(req.user, req.body || {})); } catch (e) { next(e); }
 });
+// Certificat d'analyse consolidé : toutes les analyses VALIDÉES de l'échantillon en un seul PDF.
+router.get('/samples/:id/certificate', requireRead, async (req, res, next) => {
+  try {
+    const data = await service.getSampleCertificate(Number(req.params.id));
+    if (!data) return res.status(404).json({ error: 'Échantillon introuvable.' });
+    if (data.empty) return res.status(400).json({ error: 'Aucune analyse validée pour cet échantillon.' });
+    const buf = await generateSampleCertificatePdf(data);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="certificat-${data.sample.numero || req.params.id}.pdf"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
 
 // --- Analyses ---
 router.get('/analyses/:id', requireRead, async (req, res, next) => {
@@ -40,7 +52,7 @@ router.post('/analyses', requireCreate, async (req, res, next) => {
   try { res.status(201).json(await service.createAnalysis(req.user, req.body || {})); } catch (e) { next(e); }
 });
 router.put('/analyses/:id/results', requireCreate, async (req, res, next) => {
-  try { res.json(await service.saveResults(req.user, Number(req.params.id), (req.body && req.body.results) || [])); }
+  try { res.json(await service.saveResults(req.user, Number(req.params.id), req.body || {})); }
   catch (e) { next(e); }
 });
 router.post('/analyses/:id/validate', requireEdit, async (req, res, next) => {

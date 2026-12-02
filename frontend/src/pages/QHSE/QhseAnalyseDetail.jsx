@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 import QhseMicroForm from './QhseMicroForm';
 
-const FLAGS = ['numerique', 'non_detecte', 'inf_ld', 'inf_lq', 'invalide', 'en_attente'];
+const FLAGS = ['qualitatif', 'quantitatif', 'semi_quantitatif', 'en_attente', 'invalide', 'non_detecte', 'inf_ld', 'inf_lq'];
 
 // Message de suite de la validation : issue de l'automatisme « décision du lot » (libération / NC).
 function autoMessage(auto, t) {
@@ -38,10 +38,11 @@ export default function QhseAnalyseDetail() {
   const canValidate = hasSubModuleLevel(user, 'qhse.labo', 'edition');
   const [a, setA] = useState(null);
   const [rows, setRows] = useState([]);
+  const [conclusion, setConclusion] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
-  const apply = d => { setA(d); setRows(d.results.map(x => ({ ...x }))); };
+  const apply = d => { setA(d); setRows(d.results.map(x => ({ ...x }))); setConclusion(d.conclusion || ''); };
   useEffect(() => { client.get(`/qhse/analyses/analyses/${id}`).then(r => apply(r.data)).catch(() => {}); }, [id]);
   const setRow = (pid, k, v) => setRows(rs => rs.map(r => (r.parameter_id === pid ? { ...r, [k]: v } : r)));
   const locked = a?.statut === 'valide';
@@ -49,7 +50,7 @@ export default function QhseAnalyseDetail() {
   async function save() {
     setMsg(''); setErr('');
     try {
-      const payload = { results: rows.map(r => ({ parameter_id: r.parameter_id, valeur_num: r.valeur_num, valeur_text: r.valeur_text, result_flag: r.result_flag, observation: r.observation })) };
+      const payload = { conclusion, results: rows.map(r => ({ parameter_id: r.parameter_id, valeur_num: r.valeur_num, valeur_text: r.valeur_text, result_flag: r.result_flag, observation: r.observation })) };
       const r = await client.put(`/qhse/analyses/analyses/${id}/results`, payload); apply(r.data); setMsg(t('qhse.ana.saved'));
     } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
@@ -90,7 +91,7 @@ export default function QhseAnalyseDetail() {
                 <td>{r.param_libelle}{r.unite ? ` (${r.unite})` : ''}</td>
                 <td>
                   {r.type_resultat === 'numerique'
-                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked} onChange={e => { const v = e.target.value; setRow(r.parameter_id, 'valeur_num', v); if (v !== '' && r.result_flag === 'en_attente') setRow(r.parameter_id, 'result_flag', 'numerique'); }} />
+                    ? <input type="number" step="any" style={{ width: 120 }} value={r.valeur_num ?? ''} disabled={locked} onChange={e => { const v = e.target.value; setRow(r.parameter_id, 'valeur_num', v); if (v !== '' && r.result_flag === 'en_attente') setRow(r.parameter_id, 'result_flag', 'quantitatif'); }} />
                     : <input value={r.valeur_text ?? ''} disabled={locked} onChange={e => setRow(r.parameter_id, 'valeur_text', e.target.value)} />}
                 </td>
                 <td>
@@ -108,6 +109,13 @@ export default function QhseAnalyseDetail() {
       </div>
 
       {a.type_code === 'microbiologique' && <QhseMicroForm analysisId={id} locked={locked} />}
+
+      <div style={{ marginTop: 16, maxWidth: 680 }}>
+        <label style={{ display: 'block', fontWeight: 600, marginBottom: 4 }}>{t('qhse.ana.conclusion')}</label>
+        <textarea rows={2} style={{ width: '100%' }} value={conclusion} disabled={locked}
+          placeholder={t('qhse.ana.conclusionHint')}
+          onChange={e => setConclusion(e.target.value)} />
+      </div>
 
       {msg && <div className="alert" style={{ marginTop: 10, maxWidth: 680 }}>{msg}</div>}
       <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
