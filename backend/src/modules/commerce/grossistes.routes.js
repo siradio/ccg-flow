@@ -51,6 +51,10 @@ router.post('/', requireAuth, requireCreate, async (req, res, next) => {
     const b = req.body || {};
     if (!b.code || !b.code.trim()) return res.status(400).json({ error: 'Le code est obligatoire.' });
     if (!b.raison_sociale || !b.raison_sociale.trim()) return res.status(400).json({ error: 'La raison sociale est obligatoire.' });
+    // `statut` est NOT NULL en base (défaut 'actif') : à l'import la colonne est souvent vide, on ne
+    // doit donc pas insérer NULL explicitement. On applique le défaut et on valide la valeur.
+    b.statut = (b.statut && String(b.statut).trim()) ? String(b.statut).trim() : 'actif';
+    if (!['actif', 'inactif'].includes(b.statut)) return res.status(400).json({ error: 'Statut invalide (actif ou inactif).' });
     const vals = EDITABLE.map(c => emptyToNull(b[c]));
     const cols = EDITABLE.join(', ');
     const ph = EDITABLE.map((_, i) => `$${i + 1}`).join(', ');
@@ -72,6 +76,10 @@ router.put('/:id', requireAuth, requireEdit, async (req, res, next) => {
     const existing = await one('SELECT id FROM grossistes WHERE id = $1', [id]);
     if (!existing) return res.status(404).json({ error: 'Grossiste introuvable.' });
     const b = req.body || {};
+    if ('statut' in b) {
+      b.statut = (b.statut && String(b.statut).trim()) ? String(b.statut).trim() : 'actif';
+      if (!['actif', 'inactif'].includes(b.statut)) return res.status(400).json({ error: 'Statut invalide (actif ou inactif).' });
+    }
     const sets = [];
     const params = [];
     for (const c of EDITABLE) {
