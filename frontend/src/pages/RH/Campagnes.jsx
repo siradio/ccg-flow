@@ -19,6 +19,7 @@ export default function Campagnes() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(null);
   const [report, setReport] = useState(null);
+  const [edit, setEdit] = useState(null); // { id, value } — renommage en ligne du libellé
 
   // Modale de génération ciblée.
   const [gen, setGen] = useState(null); // { campaign, loading, eligibles, templateId, selected:{}, posteFilter, buFilter, busy }
@@ -38,6 +39,13 @@ export default function Campagnes() {
     const ok = await confirm(`Supprimer la campagne « ${c.libelle} » ? Cette action est définitive.`, { danger: true, confirmLabel: 'Supprimer' });
     if (!ok) return;
     try { await client.delete(`/rh/evaluation/campaigns/${c.id}`); setNotice({ type: 'success', text: 'Campagne supprimée.' }); load(); }
+    catch (e) { setNotice({ type: 'warning', text: e?.response?.data?.error || 'Erreur.' }); }
+  }
+  async function saveRename() {
+    if (!edit) return;
+    const v = (edit.value || '').trim();
+    if (!v) { setNotice({ type: 'warning', text: 'Le libellé ne peut pas être vide.' }); return; }
+    try { await client.put(`/rh/evaluation/campaigns/${edit.id}`, { libelle: v }); setEdit(null); load(); }
     catch (e) { setNotice({ type: 'warning', text: e?.response?.data?.error || 'Erreur.' }); }
   }
   async function toggleStatut(c) {
@@ -145,7 +153,22 @@ export default function Campagnes() {
               {rows.length === 0 ? <tr><td colSpan={isRh ? 8 : 7}>Aucune campagne.</td></tr>
                 : rows.map(c => (
                   <tr key={c.id}>
-                    <td>{c.libelle}</td><td>{c.annee}</td>
+                    <td>
+                      {isRh && edit && edit.id === c.id ? (
+                        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <input autoFocus value={edit.value} onChange={e => setEdit({ ...edit, value: e.target.value })}
+                            onKeyDown={e => { if (e.key === 'Enter') saveRename(); if (e.key === 'Escape') setEdit(null); }}
+                            style={{ minWidth: 150 }} />
+                          <button className="btn btn-primary btn-sm" onClick={saveRename}>Enregistrer</button>
+                          <button className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>Annuler</button>
+                        </span>
+                      ) : (
+                        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                          {c.libelle}
+                          {isRh && <button className="btn-icon" title="Renommer" aria-label="Renommer le libellé" onClick={() => setEdit({ id: c.id, value: c.libelle })}>✎</button>}
+                        </span>
+                      )}
+                    </td><td>{c.annee}</td>
                     <td style={{ fontSize: 13 }}>{(c.date_debut || '—')} → {(c.date_fin || '—')}</td>
                     <td>1 → {c.echelle_max}</td><td>{c.template_defaut_nom || '—'}</td><td>{c.nb_fiches}</td>
                     <td><span className="badge" style={{ background: c.statut === 'ouverte' ? '#128a54' : '#6b7280', color: '#fff' }}>{c.statut === 'ouverte' ? 'Ouverte' : 'Close'}</span></td>
