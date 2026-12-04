@@ -2,7 +2,7 @@ const express = require('express');
 const { all, one, run } = require('../../db');
 const { requireAuth } = require('../../middleware/auth');
 const {
-  requireSubModule, requireSubModuleWrite, visibleBusinessUnitIds, canWriteBusinessUnit,
+  requireSubModule, requireSubModuleWrite, canWriteBusinessUnit,
 } = require('../../middleware/permissions');
 
 // Objectifs commerciaux — saisis par mois × commercial (produit optionnel, non géré dans la grille).
@@ -18,8 +18,11 @@ router.get('/grid', requireAuth, requireSubModule('commerce.objectifs'), async (
     if (!periode) return res.status(400).json({ error: 'Mois invalide (AAAA-MM).' });
     const where = ['c.statut = $2'];
     const params = [periode, 'actif'];
-    const visible = visibleBusinessUnitIds(req.user);
-    if (visible) { params.push(visible); where.push(`c.business_unit_id = ANY($${params.length})`); }
+    // La grille Objectifs liste TOUS les commerciaux actifs (pas de filtre par périmètre BU de
+    // l'utilisateur) : la fixation d'objectifs est transverse. Le périmètre BU global restreindrait
+    // à tort cet écran (la plupart des commerciaux n'ont pas de BU rattachée). L'édition reste
+    // contrôlée par le droit `commerce.objectifs` (edition) + `canWriteBusinessUnit` par ligne.
+    // Seul le filtre explicite du menu déroulant (business_unit_id) s'applique ici.
     if (req.query.business_unit_id) { params.push(Number(req.query.business_unit_id)); where.push(`c.business_unit_id = $${params.length}`); }
     const rows = await all(`
       SELECT c.id AS commercial_id, c.code, c.business_unit_id,
