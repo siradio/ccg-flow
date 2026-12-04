@@ -28,6 +28,7 @@ export default function DetailPage() {
   const { user } = useAuth();
   const { t, lang } = useI18n();
   const confirm = useConfirm();
+  const { money } = useAchatFormat();
   const [pr, setPr] = useState(null);
   const [reopenReason, setReopenReason] = useState('');
   const [steps, setSteps] = useState([]);
@@ -237,7 +238,7 @@ export default function DetailPage() {
         <p style={{ marginBottom: 0, marginTop: editHeader ? 14 : undefined }}><strong>{t('prd.finalAmount')} :</strong>{' '}
           {pr.montant_final ? (
             <>
-              {pr.montant_final}{' '}
+              {money(pr.montant_final)}{' '}
               {canEditDevise ? (
                 <select value={pr.devise} style={{ padding: '2px 6px' }}
                   onChange={e => guarded(() => client.put(`/purchase-requests/${pr.id}/devise`, { devise: e.target.value }), t('prd.deviseUpdated'))}>
