@@ -19,6 +19,15 @@ const short = (n) => {
 const pct = (n) => (n == null ? '—' : n.toLocaleString('fr-FR') + ' %');
 const curMonth = () => new Date().toISOString().slice(0, 7);
 const MOIS_COURT = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+const ymd = (d) => d.toISOString().slice(0, 10);
+// Plage par défaut selon la granularité : ~12 semaines / 12 mois / 8 trimestres jusqu'à aujourd'hui.
+function defRange(g) {
+  const au = new Date(); const du = new Date(au);
+  if (g === 'semaine') du.setDate(du.getDate() - 7 * 12);
+  else if (g === 'trimestre') du.setMonth(du.getMonth() - 24);
+  else du.setMonth(du.getMonth() - 11);
+  return { du: ymd(du), au: ymd(au) };
+}
 const STATUT_COLOR = {
   'Objectif dépassé': '#128a54', 'Objectif atteint': '#2554e0',
   'À surveiller': '#b45309', 'En retard': '#dc2626', 'Sans objectif': '#6b7280',
@@ -41,6 +50,11 @@ export default function DashboardCommerce() {
   const [data, setData] = useState(null);
   const [evolution, setEvolution] = useState([]);
   const [error, setError] = useState('');
+  // Variation des ventes (versements validés) : granularité + plage de dates.
+  const [gran, setGran] = useState('mois');
+  const [range, setRange] = useState(() => defRange('mois'));
+  const [variation, setVariation] = useState([]);
+  const changeGran = (g) => { setGran(g); setRange(defRange(g)); };
 
   useEffect(() => { client.get('/business-units/mine').then(r => setBus(r.data)).catch(() => {}); }, []);
 
@@ -59,11 +73,30 @@ export default function DashboardCommerce() {
     client.get('/commerce/dashboard/evolution?' + p.toString()).then(r => setEvolution(r.data.mois || [])).catch(() => setEvolution([]));
   }, [annee, buId]);
 
+  useEffect(() => {
+    const p = new URLSearchParams({ granularite: gran, du: range.du, au: range.au });
+    if (buId) p.append('business_unit_id', buId);
+    client.get('/commerce/dashboard/variation?' + p.toString()).then(r => setVariation(r.data.points || [])).catch(() => setVariation([]));
+  }, [gran, range.du, range.au, buId]);
+
   const k = data?.kpi;
   const evoData = useMemo(() => evolution.map(m => ({
     label: MOIS_COURT[Number(m.mois.slice(5, 7)) - 1],
     Objectif: m.objectif_total, Réalisé: m.realise_total,
   })), [evolution]);
+
+  // Libellé lisible d'un bucket selon la granularité (clés serveur : IYYY-"W"IW / YYYY-MM / YYYY-"Q"Q).
+  const varLabel = (key) => {
+    if (gran === 'semaine') { const [y, w] = key.split('-W'); return `S${w} ${y}`; }
+    if (gran === 'trimestre') { const [y, q] = key.split('-Q'); return `T${q} ${y}`; }
+    const [y, m] = key.split('-'); return `${MOIS_COURT[Number(m) - 1]} ${y}`;
+  };
+  const varData = useMemo(() => variation.map(pt => ({ label: varLabel(pt.key), Ventes: pt.total })), [variation, gran]);
+  const varExportCols = [
+    { key: 'periode', label: t('com.var.periode') },
+    { key: 'ventes', label: t('com.serie.ventes'), type: 'number' },
+  ];
+  const varExportRows = useMemo(() => variation.map(pt => ({ periode: varLabel(pt.key), ventes: pt.total })), [variation, gran]);
 
   const exportCols = [
     { key: 'rang', label: 'Rang', type: 'number' }, { key: 'code', label: 'Code' }, { key: 'nom', label: 'Commercial' },
@@ -116,6 +149,39 @@ export default function DashboardCommerce() {
                   <Legend />
                   <Line type="monotone" dataKey="Réalisé" name={t('com.serie.realise')} stroke="#128a54" strokeWidth={2.5} dot={{ r: 3 }} />
                   <Line type="monotone" dataKey="Objectif" name={t('com.serie.objectif')} stroke="#2554e0" strokeWidth={2} strokeDasharray="5 4" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 15 }}>{t('com.var.title')}</h2>
+                <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('com.var.subtitle')}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select value={gran} onChange={e => changeGran(e.target.value)}>
+                  <option value="semaine">{t('com.var.semaine')}</option>
+                  <option value="mois">{t('com.var.mois')}</option>
+                  <option value="trimestre">{t('com.var.trimestre')}</option>
+                </select>
+                <label style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('com.var.from')}</label>
+                <input type="date" value={range.du} onChange={e => setRange(r => ({ ...r, du: e.target.value }))} />
+                <label style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('com.var.to')}</label>
+                <input type="date" value={range.au} onChange={e => setRange(r => ({ ...r, au: e.target.value }))} />
+                <ExportButtons filename={`variation_ventes_${gran}_${range.du}_${range.au}`} columns={varExportCols} rows={varExportRows} />
+              </div>
+            </div>
+            <div style={{ width: '100%', height: 300, marginTop: 10 }}>
+              <ResponsiveContainer>
+                <LineChart data={varData} margin={{ top: 6, right: 16, left: 6, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis tickFormatter={short} width={64} tick={{ fontSize: 12 }} />
+                  <Tooltip formatter={(v) => money(v)} />
+                  <Legend />
+                  <Line type="monotone" dataKey="Ventes" name={t('com.serie.ventes')} stroke="#2554e0" strokeWidth={2.5} dot={{ r: 2 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
