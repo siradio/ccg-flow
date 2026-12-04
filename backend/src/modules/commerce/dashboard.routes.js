@@ -140,4 +140,51 @@ router.get('/evolution', requireAuth, requireSubModule('commerce.tableau_bord'),
   } catch (e) { next(e); }
 });
 
+// Variation des ventes (versements validés) par granularité, sur une plage de dates, filtrable par
+// BU. Buckets continus via generate_series (les périodes sans vente valent 0). Sert la courbe
+// « Variation des ventes » du dashboard et son export Excel. La mesure = commercial_payments validés
+// (cohérent avec « réalisé »). Pas d'objectif ici : les objectifs n'existent qu'au mois.
+const GRAN = {
+  semaine:   { unit: 'week',    step: '1 week',    key: 'IYYY-"W"IW' },
+  mois:      { unit: 'month',   step: '1 month',   key: 'YYYY-MM' },
+  trimestre: { unit: 'quarter', step: '3 months',  key: 'YYYY"-Q"Q' },
+};
+router.get('/variation', requireAuth, requireSubModule('commerce.tableau_bord'), async (req, res, next) => {
+  try {
+    const g = GRAN[req.query.granularite] || GRAN.mois;
+    const dateOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+    const today = new Date().toISOString().slice(0, 10);
+    const au = dateOk(req.query.au) ? req.query.au : today;
+    // Défaut : ~1 an avant `au` si `du` absent/invalide.
+    let du = dateOk(req.query.du) ? req.query.du : null;
+    if (!du) { const d = new Date(au); d.setFullYear(d.getFullYear() - 1); du = d.toISOString().slice(0, 10); }
+    if (du > au) { const tmp = du; du = au; au = tmp; }
+
+    const params = [g.unit, g.step, du, au];
+    const buFilter = String(req.query.business_unit_id || '').split(',').map(s => Number(s)).filter(Boolean);
+    const visible = visibleBusinessUnitIds(req.user);
+    const parts = [];
+    if (visible) { params.push(visible); parts.push(`business_unit_id = ANY($${params.length})`); }
+    if (buFilter.length) { params.push(buFilter); parts.push(`business_unit_id = ANY($${params.length})`); }
+    const buClause = parts.length ? ' AND ' + parts.join(' AND ') : '';
+
+    const points = await all(`
+      SELECT to_char(gs.bucket, '${g.key}') AS key, COALESCE(p.total, 0) AS total
+        FROM generate_series(date_trunc($1, $3::date), date_trunc($1, $4::date), $2::interval) AS gs(bucket)
+        LEFT JOIN (
+          SELECT date_trunc($1, payment_date) AS bucket, SUM(total_amount) AS total
+            FROM commercial_payments
+           WHERE status = 'valide' AND payment_date >= $3::date AND payment_date <= $4::date${buClause}
+           GROUP BY 1
+        ) p ON p.bucket = gs.bucket
+       ORDER BY gs.bucket`, params);
+
+    res.json({
+      granularite: req.query.granularite && GRAN[req.query.granularite] ? req.query.granularite : 'mois',
+      du, au,
+      points: points.map(r => ({ key: r.key, total: Number(r.total) })),
+    });
+  } catch (e) { next(e); }
+});
+
 module.exports = router;

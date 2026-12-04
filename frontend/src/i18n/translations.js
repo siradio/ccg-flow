@@ -2928,6 +2928,16 @@ export const translations = {
     // Séries de graphique (partagées dashboard / fiche)
     'com.serie.objectif': 'Objectif',
     'com.serie.realise': 'Réalisé',
+    'com.serie.ventes': 'Ventes',
+    // Variation des ventes
+    'com.var.title': 'Variation des ventes',
+    'com.var.semaine': 'Semaine',
+    'com.var.mois': 'Mois',
+    'com.var.trimestre': 'Trimestre',
+    'com.var.from': 'Du',
+    'com.var.to': 'Au',
+    'com.var.periode': 'Période',
+    'com.var.subtitle': 'Versements validés, par période',
     // Paramètres Commerce
     'com.param.title': 'Paramètres Commerce',
     'com.param.introLead': 'Le ',
@@ -6113,6 +6123,15 @@ export const translations = {
     // Chart series (shared dashboard / profile)
     'com.serie.objectif': 'Target',
     'com.serie.realise': 'Actual',
+    'com.serie.ventes': 'Sales',
+    'com.var.title': 'Sales variation',
+    'com.var.semaine': 'Week',
+    'com.var.mois': 'Month',
+    'com.var.trimestre': 'Quarter',
+    'com.var.from': 'From',
+    'com.var.to': 'To',
+    'com.var.periode': 'Period',
+    'com.var.subtitle': 'Validated payments, by period',
     // Commerce settings
     'com.param.title': 'Commerce settings',
     'com.param.introLead': 'The ',
