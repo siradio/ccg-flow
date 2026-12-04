@@ -23,15 +23,15 @@ const COMPANY = {
 // insécable (U+202F) comme séparateur de milliers, un caractère absent de l'encodage WinAnsi des
 // polices standard de pdfkit (Helvetica) — le rendu produisait des "/" à la place des espaces.
 function money(n, decimals = 4) {
-  // On conserve les décimales réellement présentes (jusqu'au maximum demandé) sans afficher de
-  // zéros superflus au-delà de 2 (ex. 1000 -> "1 000,00", 28,6977 -> "28,6977", 9,50 -> "9,50").
+  // On conserve les décimales réellement présentes (jusqu'au maximum demandé) sans afficher AUCUN
+  // zéro superflu : entier -> pas de virgule (ex. 2 -> "2"), sinon seules les décimales utiles
+  // (ex. 3,20000000 -> "3,2", 1000 -> "1 000", 28,6977 -> "28,6977").
   // `decimals` est paramétrable pour le module Achat (app_settings.achats_decimales, défaut 4).
   const max = Math.min(8, Math.max(0, Math.round(Number(decimals) || 0)));
   const [intPart, decMax = ''] = Number(n || 0).toFixed(max).split('.');
-  let dec = decMax.replace(/0+$/, '');
-  if (dec.length < 2) dec = dec.padEnd(2, '0');
+  const dec = decMax.replace(/0+$/, '');
   const withSpaces = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return `${withSpaces},${dec}`;
+  return dec ? `${withSpaces},${dec}` : withSpaces;
 }
 
 // Quantité : entier affiché en entier (pas de « 1,00000000 » issu du NUMERIC en base), décimales
