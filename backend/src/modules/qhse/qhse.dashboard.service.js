@@ -66,8 +66,15 @@ async function getDashboard(filters = {}) {
   // ── Analyses / contrôles (FLUX : période appliquée) ──────────────────────────────────────────
   // qhse_analyses n'a pas de business_unit_id → filtre BU non applicable (entité + période OK).
   const fAna = cond(filters, '', { date: true, hasBu: false });
+  // Nombre de LOTS analysés (distinct numero_lot) plutôt que le nombre total d'analyses : un lot
+  // peut faire l'objet de plusieurs analyses. Filtre entité/période porté par l'alias « a ».
+  const fAnaA = cond(filters, 'a.', { date: true, hasBu: false });
   const analyses = {
     total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_analyses ${fAna.where ? 'WHERE ' + fAna.where : ''}`, fAna.params),
+    lots: await scalar(
+      `SELECT COUNT(DISTINCT COALESCE(NULLIF(s.numero_lot, ''), 'ech:' || s.id::text))::int AS n
+         FROM qhse_analyses a JOIN qhse_samples s ON s.id = a.sample_id
+        ${fAnaA.where ? 'WHERE ' + fAnaA.where : ''}`, fAnaA.params),
     parStatut: await countBy('qhse_analyses', 'statut', fAna),
     parConformite: await countBy('qhse_analyses', 'conformite', fAna),
   };
