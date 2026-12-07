@@ -3,19 +3,21 @@ import { useParams, useNavigate } from 'react-router-dom';
 import client from '../../api/client';
 import CommerceSubnav from './CommerceSubnav';
 
-// Formulaire de bon de commande commercial (Yaourt = casiers / Divers = cartons).
-// Grille pré-chargée avec les produits finis de la/les BU du formulaire ; le commercial ne choisit
-// pas les produits, seulement les quantités. Prix et totaux recalculés côté serveur (ici affichage).
+// Formulaire de bon de commande commercial unifié (multi-BU). Le catalogue regroupe les produits
+// finis de toutes les BU commandables, chacune avec sa propre unité (casier / carton / …). Un bon
+// peut donc mélanger des unités. Le commercial ne choisit pas les produits, seulement les quantités.
+// Prix et totaux recalculés côté serveur (affichage ici).
 const fmt = n => (n == null || n === '' ? '—' : Number(n).toLocaleString('fr-FR'));
-const TYPE_LABEL = { yaourt: 'Yaourt', divers: 'Divers' };
+const UNITE_LABEL = { casier: 'casiers', carton: 'cartons', palette: 'palettes', sac: 'sacs' };
+const uLabel = u => UNITE_LABEL[u] || `${u}s`;
+const CAP_FIELD = { casier: 'capacite_casiers', carton: 'capacite_cartons' };
 
 export default function CommandeForm() {
-  const { type: routeType, id } = useParams();
+  const { id } = useParams();
   const editing = !!id;
   const nav = useNavigate();
 
-  const [type, setType] = useState(routeType || 'yaourt');
-  const [unite, setUnite] = useState('casier');
+  const [type, setType] = useState('standard'); // conservé pour les anciens bons ; nouveaux = « standard »
   const [catalogue, setCatalogue] = useState([]);
   const [commerciaux, setCommerciaux] = useState([]);
   const [grossistes, setGrossistes] = useState([]);
@@ -34,19 +36,16 @@ export default function CommandeForm() {
     client.get('/commerce/commerciaux').then(r => setCommerciaux(r.data)).catch(() => {});
     client.get('/commerce/grossistes', { params: { statut: 'actif' } }).then(r => setGrossistes(r.data)).catch(() => {});
     client.get('/vehicles').then(r => setVehicles(r.data)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    client.get('/commerce/commandes/catalogue', { params: { type } })
-      .then(r => { setCatalogue(r.data.products || []); setUnite(r.data.unite || 'casier'); })
+    client.get('/commerce/commandes/catalogue')
+      .then(r => setCatalogue(r.data.products || []))
       .catch(() => setCatalogue([]));
-  }, [type]);
+  }, []);
 
   useEffect(() => {
     if (!editing) return;
     client.get(`/commerce/commandes/${id}`).then(r => {
       const c = r.data;
-      setType(c.type_formulaire); setBeneficiaireType(c.beneficiaire_type);
+      setType(c.type_formulaire || 'standard'); setBeneficiaireType(c.beneficiaire_type);
       setCommercialId(c.commercial_id || ''); setGrossisteId(c.grossiste_id || '');
       setVehicleId(c.vehicle_id || '');
       setQty(Object.fromEntries((c.lignes || []).map(l => [l.product_id, String(l.quantite)])));
@@ -64,26 +63,34 @@ export default function CommandeForm() {
 
   const priceOf = p => (beneficiaireType === 'grossiste' ? p.prix_grossiste : p.prix_commercial);
 
+  // Totaux par unité (casier / carton / …) + montant + nombre de lignes.
   const totals = useMemo(() => {
-    let q = 0, montant = 0, lignes = 0;
+    const by = {};
+    let montant = 0, lignes = 0;
     for (const p of catalogue) {
       const n = Number(qty[p.product_id]);
       if (!Number.isInteger(n) || n <= 0) continue;
       const prix = Number(priceOf(p));
       if (!Number.isFinite(prix)) continue;
-      q += n; montant += n * prix; lignes += 1;
+      by[p.unite] = (by[p.unite] || 0) + n;
+      montant += n * prix; lignes += 1;
     }
-    return { q, montant, lignes };
+    return { by, montant, lignes };
   }, [catalogue, qty, beneficiaireType]);
 
-  const capacity = useMemo(() => {
+  // Jauge de remplissage par unité présente, selon la capacité du véhicule pour cette unité.
+  const gauges = useMemo(() => {
     const v = vehicleById[vehicleId];
-    if (!v) return null;
-    const cap = unite === 'casier' ? v.capacite_casiers : v.capacite_cartons;
-    return cap && cap > 0 ? cap : null;
-  }, [vehicleById, vehicleId, unite]);
-  const taux = capacity ? Math.round((totals.q / capacity) * 1000) / 10 : null;
-  const gaugeColor = taux == null ? '#9ca3af' : taux > 100 ? '#dc2626' : taux >= 100 ? '#16a34a' : '#d97706';
+    return Object.keys(totals.by).sort().map(u => {
+      const q = totals.by[u] || 0;
+      const capRaw = v && CAP_FIELD[u] ? v[CAP_FIELD[u]] : null;
+      const cap = capRaw && capRaw > 0 ? capRaw : null;
+      const taux = cap ? Math.round((q / cap) * 1000) / 10 : null;
+      return { u, q, cap, taux };
+    });
+  }, [totals, vehicleById, vehicleId]);
+  const over = gauges.some(g => g.taux != null && g.taux > 100);
+
   const tarifsManquants = useMemo(() => catalogue.filter(p => priceOf(p) == null).length, [catalogue, beneficiaireType]);
 
   function setQ(pid, v) {
@@ -97,7 +104,7 @@ export default function CommandeForm() {
       .map(p => ({ product_id: p.product_id, quantite: Number(qty[p.product_id]) }))
       .filter(l => Number.isInteger(l.quantite) && l.quantite > 0);
     return {
-      type_formulaire: type, beneficiaire_type: beneficiaireType,
+      type_formulaire: type || 'standard', beneficiaire_type: beneficiaireType,
       commercial_id: beneficiaireType === 'commercial' ? commercialId : null,
       grossiste_id: beneficiaireType === 'grossiste' ? grossisteId : null,
       vehicle_id: vehicleId || null, lines,
@@ -107,8 +114,8 @@ export default function CommandeForm() {
   function validateClient() {
     if (beneficiaireType === 'commercial' && !commercialId) return 'Sélectionnez le commercial bénéficiaire.';
     if (beneficiaireType === 'grossiste' && !grossisteId) return 'Sélectionnez le grossiste bénéficiaire.';
-    if (totals.q <= 0) return 'Saisissez au moins une quantité positive.';
-    if (taux != null && taux > 100) return `Charge (${totals.q}) supérieure à la capacité du véhicule (${capacity}).`;
+    if (totals.lignes <= 0) return 'Saisissez au moins une quantité positive.';
+    if (over) return 'Charge supérieure à la capacité du véhicule pour au moins une unité.';
     return '';
   }
 
@@ -176,7 +183,7 @@ export default function CommandeForm() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>{editing ? 'Modifier' : 'Nouveau'} bon de commande</h2>
           <span style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)', fontWeight: 700, padding: '4px 12px', borderRadius: 999, fontSize: 14 }}>
-            {TYPE_LABEL[type]} · {unite}s
+            Toutes BU
           </span>
           {tarifsManquants > 0 && (
             <span style={{ background: 'var(--color-warning-bg)', color: 'var(--color-warning-fg)', padding: '4px 10px', borderRadius: 999, fontSize: 12.5, fontWeight: 600 }}>
@@ -185,7 +192,7 @@ export default function CommandeForm() {
           )}
         </div>
 
-        {/* Bénéficiaire + véhicule + jauge */}
+        {/* Bénéficiaire + véhicule + jauges */}
         <div style={{ ...card, padding: 16, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, alignItems: 'start' }}>
           <div>
             <label style={lbl}>Bénéficiaire</label>
@@ -220,19 +227,27 @@ export default function CommandeForm() {
           </div>
           <div>
             <label style={lbl}>Remplissage véhicule</label>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 5 }}>
-              <span style={{ color: gaugeColor, fontWeight: 700, fontSize: 14 }}>
-                {capacity ? `${fmt(totals.q)} / ${fmt(capacity)} (${taux}%)` : `${fmt(totals.q)} ${unite}s`}
-              </span>
-              {!capacity && <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>capacité n.d.</span>}
-            </div>
-            <div style={{ height: 12, background: 'var(--color-hover)', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--color-border)' }}>
-              <div style={{ width: `${Math.min(taux || 0, 100)}%`, height: '100%', background: gaugeColor, transition: 'width .25s ease' }} />
-            </div>
+            {gauges.length === 0 && <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>— aucune quantité —</div>}
+            {gauges.map(g => {
+              const color = g.taux == null ? '#9ca3af' : g.taux > 100 ? '#dc2626' : g.taux >= 100 ? '#16a34a' : '#d97706';
+              return (
+                <div key={g.u} style={{ marginBottom: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                    <span style={{ color, fontWeight: 700, fontSize: 13 }}>
+                      {g.cap ? `${fmt(g.q)} / ${fmt(g.cap)} ${uLabel(g.u)} (${g.taux}%)` : `${fmt(g.q)} ${uLabel(g.u)}`}
+                    </span>
+                    {!g.cap && <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>capacité n.d.</span>}
+                  </div>
+                  <div style={{ height: 10, background: 'var(--color-hover)', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--color-border)' }}>
+                    <div style={{ width: `${Math.min(g.taux || 0, 100)}%`, height: '100%', background: color, transition: 'width .25s ease' }} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Grille produits */}
+        {/* Grille produits (regroupés par BU, chaque BU dans son unité) */}
         <div style={{ ...card, overflow: 'hidden' }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
@@ -240,66 +255,69 @@ export default function CommandeForm() {
                 <tr style={{ background: '#2454e0', color: '#fff' }}>
                   <th style={{ textAlign: 'left', padding: '10px 14px', fontSize: 11.5, letterSpacing: '.04em', textTransform: 'uppercase' }}>Produit</th>
                   <th style={{ textAlign: 'right', padding: '10px 14px', fontSize: 11.5, letterSpacing: '.04em', textTransform: 'uppercase' }}>Prix unitaire</th>
-                  <th style={{ textAlign: 'center', padding: '10px 14px', fontSize: 11.5, letterSpacing: '.04em', textTransform: 'uppercase', width: 130 }}>Quantité ({unite}s)</th>
+                  <th style={{ textAlign: 'center', padding: '10px 14px', fontSize: 11.5, letterSpacing: '.04em', textTransform: 'uppercase', width: 130 }}>Quantité</th>
                   <th style={{ textAlign: 'right', padding: '10px 14px', fontSize: 11.5, letterSpacing: '.04em', textTransform: 'uppercase', width: 150 }}>Montant</th>
                 </tr>
               </thead>
               <tbody>
                 {catalogue.length === 0 && (
                   <tr><td colSpan={4} style={{ padding: 20, textAlign: 'center', color: 'var(--color-text-muted)' }}>
-                    Aucun produit fini pour ce formulaire. Vérifiez les Business Units et les tarifs.
+                    Aucun produit commandable. Vérifiez l'unité de commande des Business Units (Référentiels) et les tarifs.
                   </td></tr>
                 )}
-                {groups.map(g => (
-                  <Fragment key={'grp' + g}>
-                    {groups.length > 1 && (
-                      <tr><td colSpan={4} style={{ padding: '6px 14px', fontWeight: 700, fontSize: 12, letterSpacing: '.03em', textTransform: 'uppercase', color: 'var(--color-primary)', background: 'var(--color-primary-soft)' }}>{g}</td></tr>
-                    )}
-                    {byGroup[g].map((p, i) => {
-                      const prix = priceOf(p);
-                      const missing = prix == null;
-                      const n = Number(qty[p.product_id]);
-                      const filled = Number.isInteger(n) && n > 0 && !missing;
-                      const montant = filled ? n * Number(prix) : 0;
-                      return (
-                        <tr key={p.product_id} style={{
-                          background: filled ? 'var(--color-primary-soft)' : (i % 2 ? 'var(--color-hover)' : 'transparent'),
-                          borderLeft: filled ? '3px solid var(--color-primary)' : '3px solid transparent',
-                          borderBottom: '1px solid var(--color-border)',
-                        }}>
-                          <td style={{ padding: '7px 14px' }}>
-                            <span style={{ color: 'var(--color-text-muted)', fontVariantNumeric: 'tabular-nums' }}>{p.code}</span>
-                            {p.code ? '  ' : ''}<span style={{ fontWeight: filled ? 600 : 400 }}>{p.designation}</span>
-                          </td>
-                          <td style={{ padding: '7px 14px', textAlign: 'right' }}>
-                            {missing
-                              ? <span style={{ background: 'var(--color-danger-soft)', color: 'var(--color-danger)', padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>tarif manquant</span>
-                              : <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(prix)} <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>GNF</span></span>}
-                          </td>
-                          <td style={{ padding: '6px 14px', textAlign: 'center' }}>
-                            <input type="text" inputMode="numeric" value={qty[p.product_id] ?? ''} disabled={missing}
-                              onChange={e => setQ(p.product_id, e.target.value)}
-                              style={{
-                                width: 78, padding: '6px 8px', textAlign: 'center', borderRadius: 7,
-                                border: `1.5px solid ${filled ? 'var(--color-primary)' : 'var(--color-border-strong)'}`,
-                                background: missing ? 'var(--color-hover)' : 'var(--color-bg)', color: 'var(--color-text)',
-                                fontVariantNumeric: 'tabular-nums', fontWeight: filled ? 700 : 400,
-                              }} />
-                          </td>
-                          <td style={{ padding: '7px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: filled ? 700 : 400, color: filled ? 'var(--color-primary)' : 'var(--color-text-muted)' }}>
-                            {montant ? `${fmt(montant)} GNF` : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                ))}
+                {groups.map(g => {
+                  const gUnite = byGroup[g][0]?.unite;
+                  return (
+                    <Fragment key={'grp' + g}>
+                      <tr><td colSpan={4} style={{ padding: '6px 14px', fontWeight: 700, fontSize: 12, letterSpacing: '.03em', textTransform: 'uppercase', color: 'var(--color-primary)', background: 'var(--color-primary-soft)' }}>{g} · {uLabel(gUnite)}</td></tr>
+                      {byGroup[g].map((p, i) => {
+                        const prix = priceOf(p);
+                        const missing = prix == null;
+                        const n = Number(qty[p.product_id]);
+                        const filled = Number.isInteger(n) && n > 0 && !missing;
+                        const montant = filled ? n * Number(prix) : 0;
+                        return (
+                          <tr key={p.product_id} style={{
+                            background: filled ? 'var(--color-primary-soft)' : (i % 2 ? 'var(--color-hover)' : 'transparent'),
+                            borderLeft: filled ? '3px solid var(--color-primary)' : '3px solid transparent',
+                            borderBottom: '1px solid var(--color-border)',
+                          }}>
+                            <td style={{ padding: '7px 14px' }}>
+                              <span style={{ color: 'var(--color-text-muted)', fontVariantNumeric: 'tabular-nums' }}>{p.code}</span>
+                              {p.code ? '  ' : ''}<span style={{ fontWeight: filled ? 600 : 400 }}>{p.designation}</span>
+                            </td>
+                            <td style={{ padding: '7px 14px', textAlign: 'right' }}>
+                              {missing
+                                ? <span style={{ background: 'var(--color-danger-soft)', color: 'var(--color-danger)', padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>tarif manquant</span>
+                                : <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(prix)} <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>GNF</span></span>}
+                            </td>
+                            <td style={{ padding: '6px 14px', textAlign: 'center' }}>
+                              <input type="text" inputMode="numeric" value={qty[p.product_id] ?? ''} disabled={missing}
+                                onChange={e => setQ(p.product_id, e.target.value)}
+                                style={{
+                                  width: 78, padding: '6px 8px', textAlign: 'center', borderRadius: 7,
+                                  border: `1.5px solid ${filled ? 'var(--color-primary)' : 'var(--color-border-strong)'}`,
+                                  background: missing ? 'var(--color-hover)' : 'var(--color-bg)', color: 'var(--color-text)',
+                                  fontVariantNumeric: 'tabular-nums', fontWeight: filled ? 700 : 400,
+                                }} />
+                            </td>
+                            <td style={{ padding: '7px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: filled ? 700 : 400, color: filled ? 'var(--color-primary)' : 'var(--color-text-muted)' }}>
+                              {montant ? `${fmt(montant)} GNF` : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr style={{ background: '#2454e0', color: '#fff', fontWeight: 700 }}>
                   <td style={{ padding: '11px 14px' }}>Total · {fmt(totals.lignes)} ligne(s)</td>
                   <td></td>
-                  <td style={{ padding: '11px 14px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{fmt(totals.q)} {unite}s</td>
+                  <td style={{ padding: '11px 14px', textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontSize: 12.5 }}>
+                    {Object.keys(totals.by).length === 0 ? '—' : Object.keys(totals.by).sort().map(u => `${fmt(totals.by[u])} ${uLabel(u)}`).join(' · ')}
+                  </td>
                   <td style={{ padding: '11px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>{fmt(totals.montant)} GNF</td>
                 </tr>
               </tfoot>

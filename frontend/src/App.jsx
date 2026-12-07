@@ -243,6 +243,7 @@ export default function App() {
         <Route path="commerce/tarifs" element={<RequireModule subModule="commerce.parametres"><TarifsPage /></RequireModule>} />
         <Route path="commerce/commandes" element={<RequireModule subModule="commerce.commandes"><CommandesList /></RequireModule>} />
         <Route path="commerce/commandes/dashboard" element={<RequireModule subModule="commerce.commandes"><CommandesDashboard /></RequireModule>} />
+        <Route path="commerce/commandes/new" element={<RequireModule subModule="commerce.commandes" minNiveau="ajout"><CommandeForm /></RequireModule>} />
         <Route path="commerce/commandes/new/:type" element={<RequireModule subModule="commerce.commandes" minNiveau="ajout"><CommandeForm /></RequireModule>} />
         <Route path="commerce/commandes/:id" element={<RequireModule subModule="commerce.commandes"><CommandeDetail /></RequireModule>} />
         <Route path="commerce/commandes/:id/edit" element={<RequireModule subModule="commerce.commandes" minNiveau="edition"><CommandeForm /></RequireModule>} />

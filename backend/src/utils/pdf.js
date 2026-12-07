@@ -273,19 +273,25 @@ async function generateCommandeCommercialePdf({ commande, lignes, beneficiaireLa
   const lines = (lignes || []).map(l => ({
     designation: l.libelle_fige, quantite: l.quantite, unite: l.unite, prix_unitaire_final: l.prix_unitaire_fige,
   }));
-  const unite = commande.type_formulaire === 'yaourt' ? 'casier' : 'carton';
-  const totalQ = commande.type_formulaire === 'yaourt' ? commande.total_casiers : commande.total_cartons;
+  // Un bon peut mélanger des unités (casiers / cartons) : on résume les quantités par unité.
+  const qtyParts = [];
+  if (commande.total_casiers) qtyParts.push(`${commande.total_casiers} casiers`);
+  if (commande.total_cartons) qtyParts.push(`${commande.total_cartons} cartons`);
+  const qtyLabel = qtyParts.join(' · ') || '0';
+  const typeLabel = commande.type_formulaire === 'yaourt' ? 'Yaourt'
+    : commande.type_formulaire === 'divers' ? 'Divers' : 'Multi-BU';
   return renderPdf(doc => {
     renderLetterhead(doc, 'Bon de commande commercial', logoBuffer);
     doc.fontSize(11).font('Helvetica').fillColor('black');
     doc.text(`Numéro : ${commande.numero || '—'}`);
-    doc.text(`Type : ${commande.type_formulaire === 'yaourt' ? 'Yaourt' : 'Divers'}`);
+    doc.text(`Type : ${typeLabel}`);
     doc.text(`Bénéficiaire : ${beneficiaireLabel || '—'} (${commande.beneficiaire_type})`);
     if (commande.vehicle_immatriculation) {
       doc.text(`Véhicule : ${commande.vehicle_immatriculation}${commande.vehicle_marque ? ' — ' + commande.vehicle_marque : ''}`);
     }
+    doc.text(`Quantités : ${qtyLabel}`);
     if (commande.capacite_figee) {
-      doc.text(`Remplissage : ${totalQ} / ${commande.capacite_figee} ${unite}s (${commande.taux_remplissage}%)`);
+      doc.text(`Remplissage : ${commande.capacite_figee} max (${commande.taux_remplissage}%)`);
     }
     doc.text(`Date : ${new Date(commande.submitted_at || Date.now()).toLocaleDateString('fr-FR')}`);
     linesTable(doc, lines, { showPrices: true });

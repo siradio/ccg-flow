@@ -98,6 +98,8 @@ const CONFIGS = {
     fields: [
       { key: 'code', labelKey: 'refx.f.code', required: true },
       { key: 'nom', labelKey: 'refx.f.nom', required: true },
+      // Unité des bons de commande commerciaux. Laisser vide = BU non commandable (migration 157).
+      { key: 'unite_commande', labelKey: 'refx.f.unite_commande', type: 'select', options: ['casier', 'carton', 'palette', 'sac'], optionNs: 'refx.unite_commande' },
     ],
   },
   products: {

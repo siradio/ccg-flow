@@ -21,7 +21,9 @@ router.get('/mine', requireAuth, async (req, res, next) => {
 // CRUD complet du référentiel (liste complète pour l'admin/référentiels, écriture par sous-module).
 router.use(simpleCrudRouter({
   table: 'business_units',
-  columns: ['code', 'nom'],
+  // `unite_commande` : unité des bons de commande commerciaux (casier / carton / …). NULL = BU non
+  // commandable (absente du catalogue des bons). Voir migration 157 et commerce/commandes.
+  columns: ['code', 'nom', 'unite_commande'],
   orderBy: 'nom',
   subModuleKey: 'referentiels.business_units',
 }));

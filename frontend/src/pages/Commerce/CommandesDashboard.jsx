@@ -53,7 +53,7 @@ export default function CommandesDashboard() {
           <label>Du <input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></label>
           <label>Au <input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label>
           <select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>
-            <option value="">Tous types</option><option value="yaourt">Yaourt</option><option value="divers">Divers</option>
+            <option value="">Tous types</option><option value="standard">Multi-BU</option><option value="yaourt">Yaourt</option><option value="divers">Divers</option>
           </select>
           <select value={f.business_unit_id} onChange={e => setF({ ...f, business_unit_id: e.target.value })}>
             <option value="">Toutes BU</option>
@@ -85,7 +85,7 @@ export default function CommandesDashboard() {
                 <table className="table" style={{ width: '100%' }}>
                   <thead><tr><th>Type</th><th>Bons</th><th style={{ textAlign: 'right' }}>Montant</th></tr></thead>
                   <tbody>
-                    {(stats.parType || []).map(r => <tr key={r.type}><td>{r.type === 'yaourt' ? 'Yaourt' : 'Divers'}</td><td>{fmt(r.count)}</td><td style={{ textAlign: 'right' }}>{fmt(r.montant)} GNF</td></tr>)}
+                    {(stats.parType || []).map(r => <tr key={r.type}><td>{r.type === 'yaourt' ? 'Yaourt' : r.type === 'divers' ? 'Divers' : 'Multi-BU'}</td><td>{fmt(r.count)}</td><td style={{ textAlign: 'right' }}>{fmt(r.montant)} GNF</td></tr>)}
                     {(stats.parType || []).length === 0 && <tr><td colSpan={3}>—</td></tr>}
                   </tbody>
                 </table>
