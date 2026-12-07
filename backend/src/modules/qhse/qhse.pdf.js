@@ -7,7 +7,17 @@ const CONF = { conforme: 'Conforme', non_conforme: 'Non conforme', en_attente: '
 // (quantitatif / semi-quantitatif / qualitatif / numerique legacy) affichent la valeur saisie.
 const FLAG = { non_detecte: 'Non détecté', inf_ld: '< LD', inf_lq: '< LQ', invalide: 'Invalide', en_attente: 'En attente' };
 const NO_VALUE_FLAGS = new Set(['non_detecte', 'inf_ld', 'inf_lq', 'invalide', 'en_attente']);
-const d = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
+// Date au format français JJ/MM/AAAA. Robuste aux objets Date renvoyés par pg (colonnes DATE/
+// TIMESTAMP) comme aux chaînes « AAAA-MM-JJ » : sans ça, String(dateObj) donnait « Wed Dec 02 ».
+const d = (v) => {
+  if (!v) return '—';
+  const two = (n) => String(n).padStart(2, '0');
+  if (v instanceof Date) return isNaN(v) ? '—' : `${two(v.getDate())}/${two(v.getMonth() + 1)}/${v.getFullYear()}`;
+  const iso = String(v).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso.split('-').reverse().join('/');
+  const dt = new Date(v);
+  return isNaN(dt) ? String(v) : `${two(dt.getDate())}/${two(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+};
 
 const CONCLUSION = {
   conforme: 'Produit CONFORME aux spécifications.',
