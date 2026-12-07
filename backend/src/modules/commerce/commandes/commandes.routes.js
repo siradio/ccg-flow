@@ -7,14 +7,15 @@ const { nextRef } = require('../../dsi/dsi.numbering');
 const workflow = require('./commande.workflow');
 const commandePdf = require('./commande.pdf');
 
-// Bons de commande commerciaux — saisie (Lot 2). Deux formulaires (Yaourt = casiers,
-// Divers = cartons) partageant un modèle. Recalcul des montants et gel des prix CÔTÉ SERVEUR :
-// le client ne fixe jamais un prix. Le workflow (validations, contrôle stock, PDF) arrive au Lot 3.
+// Bons de commande commerciaux — saisie unifiée multi-BU. Chaque Business Unit porte sa propre
+// unité de commande (business_units.unite_commande) : un bon peut mélanger des produits de
+// plusieurs BU, chacun dans l'unité de sa BU (casier / carton / …). Recalcul des montants et gel
+// des prix CÔTÉ SERVEUR : le client ne fixe jamais un prix. Workflow (validations, contrôle stock
+// en éventail par BU, PDF) inchangé. Les anciens bons « yaourt » / « divers » restent lisibles.
 const router = express.Router();
 router.use(requireAuth, requireSubModule('commerce.commandes'));
 const { create: requireCreate, edit: requireEdit } = requireSubModuleWrite('commerce.commandes');
 
-const UNITE_BY_TYPE = { yaourt: 'casier', divers: 'carton' };
 const err400 = (msg) => { const e = new Error(msg); e.status = 400; return e; };
 
 // Entité de rattachement des bons commerciaux : l'entité commerciale du groupe (CCG).
@@ -29,18 +30,10 @@ async function getSetting(cle, def) {
   return row ? row.valeur : def;
 }
 
-// BU (ids) d'un type de formulaire, depuis le mapping configurable (codes) — migration 096.
-async function formBuIds(type) {
-  const valeur = await getSetting(type === 'yaourt' ? 'bc_bu_codes_yaourt' : 'bc_bu_codes_divers', '');
-  const codes = String(valeur || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!codes.length) return [];
-  const bus = await all(`SELECT id FROM business_units WHERE code = ANY($1)`, [codes]);
-  return bus.map(b => b.id);
-}
-
 // Recalcule les lignes (prix figés depuis les tarifs ACTIFS) + les totaux. Lecture seule, déterministe.
-async function computeLines(type, beneficiaireType, inputLines) {
-  const unite = UNITE_BY_TYPE[type];
+// L'unité de chaque ligne est celle de la BU du produit (business_units.unite_commande) : un bon
+// peut donc mélanger casiers (ex. Yaourt) et cartons (ex. Lait/Tomate) dans la même commande.
+async function computeLines(beneficiaireType, inputLines) {
   const categorie = beneficiaireType === 'grossiste' ? 'grossiste' : 'commercial';
   const seen = new Set();
   const lines = [];
@@ -53,31 +46,47 @@ async function computeLines(type, beneficiaireType, inputLines) {
     if (qte < 0) throw err400('Quantité négative interdite.');
     if (seen.has(pid)) throw err400('Produit en double dans la commande.');
     seen.add(pid);
-    const prod = await one(`SELECT id, designation, business_unit_id FROM products WHERE id = $1 AND type_article = 'produit_fini'`, [pid]);
+    const prod = await one(
+      `SELECT p.id, p.designation, p.business_unit_id, bu.unite_commande
+         FROM products p LEFT JOIN business_units bu ON bu.id = p.business_unit_id
+        WHERE p.id = $1 AND p.type_article = 'produit_fini'`, [pid]);
     if (!prod) throw err400(`Produit ${pid} introuvable ou non « produit fini ».`);
+    const unite = prod.unite_commande;
+    if (!unite) throw err400(`La Business Unit de « ${prod.designation} » n'a pas d'unité de commande : produit non commandable.`);
     const tarif = await one(`SELECT id, prix FROM commande_tarifs WHERE product_id = $1 AND categorie_tarif = $2 AND actif`, [pid, categorie]);
     if (!tarif) throw err400(`Tarif ${categorie} manquant pour « ${prod.designation} ».`);
     const prix = Number(tarif.prix);
     const montantLigne = Math.round(prix * qte * 10000) / 10000;
     montant += montantLigne;
-    if (unite === 'casier') casiers += qte; else cartons += qte;
+    if (unite === 'casier') casiers += qte; else if (unite === 'carton') cartons += qte;
     lines.push({
       product_id: pid, libelle_fige: prod.designation, business_unit_id: prod.business_unit_id,
       unite, quantite: qte, categorie_tarif: categorie,
       prix_unitaire_fige: prix, montant_ligne: montantLigne, tarif_source_id: tarif.id,
     });
   }
-  return { unite, categorie, lines, montant_total: montant, total_casiers: casiers, total_cartons: cartons };
+  return { categorie, lines, montant_total: montant, total_casiers: casiers, total_cartons: cartons,
+    totals: { casier: casiers, carton: cartons } };
 }
 
-// Capacité + taux de remplissage pour l'unité du formulaire.
-async function fillRate(vehicleId, unite, qty) {
-  if (!vehicleId) return { capacite: null, taux: null };
+// Capacité + taux de remplissage du véhicule, par unité. Un bon multi-unités est évalué sur CHAQUE
+// dimension présente : la jauge (capacite_figee / taux_remplissage) reflète la dimension la plus
+// remplie, et `over` vaut true dès qu'une dimension dépasse la capacité du véhicule.
+async function fillRate(vehicleId, totals) {
+  if (!vehicleId) return { capacite: null, taux: null, over: false };
   const v = await one(`SELECT capacite_casiers, capacite_cartons FROM vehicles WHERE id = $1`, [Number(vehicleId)]);
-  if (!v) return { capacite: null, taux: null };
-  const cap = unite === 'casier' ? v.capacite_casiers : v.capacite_cartons;
-  if (!cap || cap <= 0) return { capacite: null, taux: null };
-  return { capacite: cap, taux: Math.round((qty / cap) * 10000) / 100 };
+  if (!v) return { capacite: null, taux: null, over: false };
+  const dims = [
+    { qty: totals.casier || 0, cap: v.capacite_casiers },
+    { qty: totals.carton || 0, cap: v.capacite_cartons },
+  ].filter(d => d.qty > 0 && d.cap && d.cap > 0);
+  let taux = null, capacite = null, over = false;
+  for (const d of dims) {
+    const tx = Math.round((d.qty / d.cap) * 10000) / 100;
+    if (taux == null || tx > taux) { taux = tx; capacite = d.cap; }
+    if (tx > 100) over = true;
+  }
+  return { capacite, taux, over };
 }
 
 const DETAIL_SELECT = `
@@ -129,22 +138,21 @@ router.get('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Catalogue d'un formulaire : produits finis des BU concernées + tarifs actifs (2 catégories).
+// Catalogue unifié : tous les produits finis des BU commandables (unite_commande non nul), groupés
+// par BU côté client, chacun portant l'unité de sa BU + ses deux tarifs (commercial / grossiste).
 router.get('/catalogue', async (req, res, next) => {
   try {
-    const type = req.query.type === 'yaourt' ? 'yaourt' : 'divers';
-    const buIds = await formBuIds(type);
-    if (!buIds.length) return res.json({ unite: UNITE_BY_TYPE[type], products: [] });
     const products = await all(`
-      SELECT p.id AS product_id, p.code, p.designation, p.business_unit_id, bu.nom AS business_unit_nom,
+      SELECT p.id AS product_id, p.code, p.designation, p.business_unit_id,
+             bu.nom AS business_unit_nom, bu.unite_commande AS unite,
              tc.prix AS prix_commercial, tg.prix AS prix_grossiste
         FROM products p
-        LEFT JOIN business_units bu ON bu.id = p.business_unit_id
+        JOIN business_units bu ON bu.id = p.business_unit_id AND bu.unite_commande IS NOT NULL
         LEFT JOIN commande_tarifs tc ON tc.product_id = p.id AND tc.categorie_tarif = 'commercial' AND tc.actif
         LEFT JOIN commande_tarifs tg ON tg.product_id = p.id AND tg.categorie_tarif = 'grossiste'  AND tg.actif
-       WHERE p.type_article = 'produit_fini' AND p.actif AND p.business_unit_id = ANY($1)
-       ORDER BY bu.nom NULLS LAST, p.designation`, [buIds]);
-    res.json({ unite: UNITE_BY_TYPE[type], products });
+       WHERE p.type_article = 'produit_fini' AND p.actif
+       ORDER BY bu.nom NULLS LAST, p.designation`);
+    res.json({ products });
   } catch (e) { next(e); }
 });
 
@@ -224,8 +232,10 @@ router.get('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Type de formulaire conservé pour les anciens bons ; les nouveaux bons unifiés sont « standard ».
+function normType(t) { return ['yaourt', 'divers', 'standard'].includes(t) ? t : 'standard'; }
+
 function validateHeader(b) {
-  if (!['yaourt', 'divers'].includes(b.type_formulaire)) throw err400('Type de formulaire invalide.');
   if (!['commercial', 'grossiste'].includes(b.beneficiaire_type)) throw err400('Type de bénéficiaire invalide.');
   if (b.beneficiaire_type === 'commercial' && !b.commercial_id) throw err400('Commercial bénéficiaire obligatoire.');
   if (b.beneficiaire_type === 'grossiste' && !b.grossiste_id) throw err400('Grossiste bénéficiaire obligatoire.');
@@ -247,9 +257,9 @@ router.post('/', requireCreate, async (req, res, next) => {
   try {
     const b = req.body || {};
     validateHeader(b);
-    const computed = await computeLines(b.type_formulaire, b.beneficiaire_type, b.lines);
-    const qty = computed.unite === 'casier' ? computed.total_casiers : computed.total_cartons;
-    const { capacite, taux } = await fillRate(b.vehicle_id, computed.unite, qty);
+    const typeF = normType(b.type_formulaire);
+    const computed = await computeLines(b.beneficiaire_type, b.lines);
+    const { capacite, taux } = await fillRate(b.vehicle_id, computed.totals);
     const entityId = await defaultEntityId();
     const id = await withTransaction(async (tx) => {
       // Numéro de série attribué dès la CRÉATION : chaque bon (brouillon compris) porte son n°.
@@ -259,7 +269,7 @@ router.post('/', requireCreate, async (req, res, next) => {
            (type_formulaire, beneficiaire_type, commercial_id, grossiste_id, entity_id, business_unit_id,
             vehicle_id, capacite_figee, statut, montant_total, total_casiers, total_cartons, taux_remplissage, created_by, numero)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'brouillon',$9,$10,$11,$12,$13,$14) RETURNING id`,
-        [b.type_formulaire, b.beneficiaire_type,
+        [typeF, b.beneficiaire_type,
          b.beneficiaire_type === 'commercial' ? Number(b.commercial_id) : null,
          b.beneficiaire_type === 'grossiste' ? Number(b.grossiste_id) : null,
          entityId, b.business_unit_id || null, b.vehicle_id || null, capacite,
@@ -267,7 +277,7 @@ router.post('/', requireCreate, async (req, res, next) => {
       await writeLines(tx, row.id, computed.lines);
       return row.id;
     });
-    await logAction({ tableName: 'commandes_commerciales', recordId: id, action: 'creation', userId: req.user.id, details: { type: b.type_formulaire } });
+    await logAction({ tableName: 'commandes_commerciales', recordId: id, action: 'creation', userId: req.user.id, details: { type: typeF } });
     res.status(201).json(await one(DETAIL_SELECT + ' WHERE c.id = $1', [id]));
   } catch (e) {
     if (e.status === 400) return res.status(400).json({ error: e.message });
@@ -284,10 +294,10 @@ router.put('/:id', requireEdit, async (req, res, next) => {
     if (existing.statut !== 'brouillon') return res.status(409).json({ error: 'Seul un brouillon peut être modifié.' });
     const b = { ...existing, ...req.body };
     validateHeader(b);
-    const computed = await computeLines(b.type_formulaire, b.beneficiaire_type, req.body.lines);
-    const qty = computed.unite === 'casier' ? computed.total_casiers : computed.total_cartons;
+    const typeF = normType(b.type_formulaire);
+    const computed = await computeLines(b.beneficiaire_type, req.body.lines);
     const vehicleId = 'vehicle_id' in req.body ? req.body.vehicle_id : existing.vehicle_id;
-    const { capacite, taux } = await fillRate(vehicleId, computed.unite, qty);
+    const { capacite, taux } = await fillRate(vehicleId, computed.totals);
     await withTransaction(async (tx) => {
       await tx.run(
         `UPDATE commandes_commerciales SET
@@ -295,7 +305,7 @@ router.put('/:id', requireEdit, async (req, res, next) => {
            business_unit_id=$5, vehicle_id=$6, capacite_figee=$7,
            montant_total=$8, total_casiers=$9, total_cartons=$10, taux_remplissage=$11,
            updated_at=now() WHERE id=$12`,
-        [b.type_formulaire, b.beneficiaire_type,
+        [typeF, b.beneficiaire_type,
          b.beneficiaire_type === 'commercial' ? Number(b.commercial_id) : null,
          b.beneficiaire_type === 'grossiste' ? Number(b.grossiste_id) : null,
          b.business_unit_id || null, vehicleId || null, capacite,
@@ -321,13 +331,12 @@ router.post('/:id/submit', requireEdit, async (req, res, next) => {
 
     // Re-fige les prix depuis les lignes stockées (prix du moment de la soumission).
     const stored = await all('SELECT product_id, quantite FROM commande_lignes WHERE commande_id = $1', [id]);
-    const computed = await computeLines(c.type_formulaire, c.beneficiaire_type, stored);
+    const computed = await computeLines(c.beneficiaire_type, stored);
     if (computed.lines.length === 0) return res.status(400).json({ error: 'Au moins une quantité positive est requise.' });
 
-    const qty = computed.unite === 'casier' ? computed.total_casiers : computed.total_cartons;
-    const { capacite, taux } = await fillRate(c.vehicle_id, computed.unite, qty);
-    if (taux != null && taux > 100) {
-      return res.status(400).json({ error: `Charge (${qty}) supérieure à la capacité du véhicule (${capacite}). Réduisez la quantité ou changez de véhicule.` });
+    const { capacite, taux, over } = await fillRate(c.vehicle_id, computed.totals);
+    if (over) {
+      return res.status(400).json({ error: `Charge supérieure à la capacité du véhicule. Réduisez les quantités ou changez de véhicule.` });
     }
     const seuil = Number(await getSetting('bc_remplissage_seuil', '100'));
     const motif = (req.body && req.body.motif_sous_charge) || null;

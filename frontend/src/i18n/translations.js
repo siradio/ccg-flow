@@ -2280,6 +2280,11 @@ export const translations = {
     'refx.valo.cout_standard': 'Coût standard',
     'refx.valo.dernier_achat': 'Dernier achat',
     'refx.valo.fifo': 'FIFO',
+    'refx.f.unite_commande': 'Unité de commande',
+    'refx.unite_commande.casier': 'Casier',
+    'refx.unite_commande.carton': 'Carton',
+    'refx.unite_commande.palette': 'Palette',
+    'refx.unite_commande.sac': 'Sac',
     // Paramétrage du stock (StockReferentiels)
     'stref.notGranted': 'Le référentiel Stock ne vous a pas été accordé.',
     'stref.pageTitle': 'Paramétrage du stock',
@@ -5480,6 +5485,11 @@ export const translations = {
     'refx.valo.cout_standard': 'Standard cost',
     'refx.valo.dernier_achat': 'Last purchase',
     'refx.valo.fifo': 'FIFO',
+    'refx.f.unite_commande': 'Order unit',
+    'refx.unite_commande.casier': 'Crate',
+    'refx.unite_commande.carton': 'Carton',
+    'refx.unite_commande.palette': 'Pallet',
+    'refx.unite_commande.sac': 'Bag',
     // Stock settings (StockReferentiels)
     'stref.notGranted': 'The Stock reference data has not been granted to you.',
     'stref.pageTitle': 'Stock settings',

@@ -28,6 +28,14 @@ export default function CommandesList() {
     ? `${c.commercial_code || ''} ${c.commercial_nom || ''}`.trim() || '—'
     : `${c.grossiste_code || ''} ${c.grossiste_nom || ''}`.trim() || '—';
 
+  const typeLabel = c => c.type_formulaire === 'yaourt' ? 'Yaourt' : c.type_formulaire === 'divers' ? 'Divers' : 'Multi-BU';
+  const qteLabel = c => {
+    const parts = [];
+    if (c.total_casiers) parts.push(`${fmt(c.total_casiers)} cas.`);
+    if (c.total_cartons) parts.push(`${fmt(c.total_cartons)} cart.`);
+    return parts.join(' · ') || '—';
+  };
+
   return (
     <div>
       <CommerceSubnav />
@@ -36,8 +44,7 @@ export default function CommandesList() {
           <h2 style={{ margin: 0 }}>Bons de commande</h2>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <button className="btn" onClick={() => nav('/commerce/commandes/dashboard')}>Tableau de bord</button>
-            {canAdd && <button className="btn btn-primary" onClick={() => nav('/commerce/commandes/new/yaourt')}>+ Yaourt</button>}
-            {canAdd && <button className="btn btn-primary" onClick={() => nav('/commerce/commandes/new/divers')}>+ Divers</button>}
+            {canAdd && <button className="btn btn-primary" onClick={() => nav('/commerce/commandes/new')}>+ Nouveau bon de commande</button>}
           </div>
         </div>
         <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
@@ -56,9 +63,9 @@ export default function CommandesList() {
                   : rows.map(c => (
                     <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => nav(`/commerce/commandes/${c.id}`)}>
                       <td>{c.numero || <em style={{ color: 'var(--color-text-muted)' }}>brouillon</em>}</td>
-                      <td>{c.type_formulaire === 'yaourt' ? 'Yaourt' : 'Divers'}</td>
+                      <td>{typeLabel(c)}</td>
                       <td>{benef(c)}</td>
-                      <td>{fmt(c.type_formulaire === 'yaourt' ? c.total_casiers : c.total_cartons)} {c.type_formulaire === 'yaourt' ? 'cas.' : 'cart.'}</td>
+                      <td>{qteLabel(c)}</td>
                       <td>{fmt(c.montant_total)} GNF</td>
                       <td>{c.taux_remplissage != null ? c.taux_remplissage + '%' : '—'}</td>
                       <td><span className="badge" style={{ background: STATUT_COLOR[c.statut] || '#6b7280', color: '#fff' }}>{STATUT_LABEL[c.statut] || c.statut}</span></td>

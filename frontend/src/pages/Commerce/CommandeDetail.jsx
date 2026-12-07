@@ -7,6 +7,8 @@ import CommerceSubnav from './CommerceSubnav';
 const STATUT_LABEL = { brouillon: 'Brouillon', en_validation: 'En validation', valide: 'Validé', rejetee: 'Rejeté', annulee: 'Annulé' };
 const STATUT_COLOR = { brouillon: '#6b7280', en_validation: '#b45309', valide: '#128a54', rejetee: '#dc2626', annulee: '#6b7280' };
 const fmt = n => Number(n || 0).toLocaleString('fr-FR');
+const UNITE_LABEL = { casier: 'casiers', carton: 'cartons', palette: 'palettes', sac: 'sacs' };
+const uLabel = u => UNITE_LABEL[u] || `${u}s`;
 
 export default function CommandeDetail() {
   const { id } = useParams();
@@ -67,11 +69,15 @@ export default function CommandeDetail() {
   if (error && !c) return <div><CommerceSubnav /><p style={{ padding: 16, color: 'var(--color-danger)' }}>{error}</p></div>;
   if (!c) return <div><CommerceSubnav /><p style={{ padding: 16 }}>Chargement…</p></div>;
 
-  const unite = c.type_formulaire === 'yaourt' ? 'casier' : 'carton';
+  const typeLabel = c.type_formulaire === 'yaourt' ? 'Yaourt' : c.type_formulaire === 'divers' ? 'Divers' : 'Multi-BU';
   const benef = c.beneficiaire_type === 'commercial'
     ? `${c.commercial_code || ''} ${c.commercial_nom || ''}`.trim()
     : `${c.grossiste_code || ''} ${c.grossiste_nom || ''}`.trim();
-  const totalQ = c.type_formulaire === 'yaourt' ? c.total_casiers : c.total_cartons;
+  // Quantités résumées par unité (un bon peut mélanger casiers / cartons).
+  const qtyParts = [];
+  if (c.total_casiers) qtyParts.push(`${fmt(c.total_casiers)} casiers`);
+  if (c.total_cartons) qtyParts.push(`${fmt(c.total_cartons)} cartons`);
+  const qtyLabel = qtyParts.join(' · ') || '0';
   const Info = ({ l, v }) => (<div style={{ minWidth: 170 }}><div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{l}</div><div>{v || '—'}</div></div>);
 
   const steps = (wf?.steps || []).filter(s => s.role_code_requis);
@@ -96,7 +102,7 @@ export default function CommandeDetail() {
       <CommerceSubnav />
       <div style={{ padding: 16 }}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>{c.numero || 'Brouillon'} — {c.type_formulaire === 'yaourt' ? 'Yaourt' : 'Divers'}</h2>
+          <h2 style={{ margin: 0 }}>{c.numero || 'Brouillon'} — {typeLabel}</h2>
           <span className="badge" style={{ background: STATUT_COLOR[c.statut] || '#6b7280', color: '#fff' }}>{STATUT_LABEL[c.statut] || c.statut}</span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             {c.statut === 'valide' && <button className="btn btn-primary" onClick={openPdf}>Télécharger le PDF</button>}
@@ -109,7 +115,8 @@ export default function CommandeDetail() {
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 16, padding: 14, background: 'var(--color-card, #fff)', border: '1px solid var(--color-border, #e5e7eb)', borderRadius: 8 }}>
           <Info l="Bénéficiaire" v={`${benef} (${c.beneficiaire_type})`} />
           <Info l="Véhicule" v={c.vehicle_immatriculation ? `${c.vehicle_immatriculation}${c.vehicle_marque ? ' — ' + c.vehicle_marque : ''}` : '—'} />
-          <Info l={`Remplissage (${unite}s)`} v={c.capacite_figee ? `${fmt(totalQ)} / ${fmt(c.capacite_figee)} (${c.taux_remplissage}%)` : `${fmt(totalQ)} — n.d.`} />
+          <Info l="Quantités" v={qtyLabel} />
+          <Info l="Remplissage" v={c.capacite_figee ? `${fmt(c.capacite_figee)} max (${c.taux_remplissage}%)` : '— n.d.'} />
           <Info l="Montant total" v={`${fmt(c.montant_total)} GNF`} />
           <Info l="Créé par" v={c.created_by_nom} />
           {c.motif_sous_charge && <Info l="Motif sous-charge" v={c.motif_sous_charge} />}
@@ -194,18 +201,18 @@ export default function CommandeDetail() {
         {/* Lignes */}
         <div className="table-wrap">
           <table className="table" style={{ width: '100%' }}>
-            <thead><tr><th>Produit</th><th>BU</th><th>Qté ({unite}s)</th><th style={{ textAlign: 'right' }}>Prix unitaire</th><th style={{ textAlign: 'right' }}>Montant</th></tr></thead>
+            <thead><tr><th>Produit</th><th>BU</th><th>Quantité</th><th style={{ textAlign: 'right' }}>Prix unitaire</th><th style={{ textAlign: 'right' }}>Montant</th></tr></thead>
             <tbody>
               {(c.lignes || []).length === 0 ? <tr><td colSpan={5}>Aucune ligne.</td></tr>
                 : c.lignes.map(l => (
                   <tr key={l.id}>
-                    <td>{l.libelle_fige}</td><td>{l.business_unit_nom || '—'}</td><td>{fmt(l.quantite)}</td>
+                    <td>{l.libelle_fige}</td><td>{l.business_unit_nom || '—'}</td><td>{fmt(l.quantite)} {uLabel(l.unite)}</td>
                     <td style={{ textAlign: 'right' }}>{fmt(l.prix_unitaire_fige)} GNF</td>
                     <td style={{ textAlign: 'right' }}>{fmt(l.montant_ligne)} GNF</td>
                   </tr>
                 ))}
             </tbody>
-            <tfoot><tr style={{ fontWeight: 700 }}><td colSpan={2}>Total</td><td>{fmt(totalQ)} {unite}s</td><td></td><td style={{ textAlign: 'right' }}>{fmt(c.montant_total)} GNF</td></tr></tfoot>
+            <tfoot><tr style={{ fontWeight: 700 }}><td colSpan={2}>Total</td><td>{qtyLabel}</td><td></td><td style={{ textAlign: 'right' }}>{fmt(c.montant_total)} GNF</td></tr></tfoot>
           </table>
         </div>
 
