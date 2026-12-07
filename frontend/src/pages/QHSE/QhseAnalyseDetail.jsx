@@ -50,7 +50,7 @@ export default function QhseAnalyseDetail() {
   async function save() {
     setMsg(''); setErr('');
     try {
-      const payload = { conclusion, results: rows.map(r => ({ parameter_id: r.parameter_id, valeur_num: r.valeur_num, valeur_text: r.valeur_text, result_flag: r.result_flag, observation: r.observation })) };
+      const payload = { conclusion, results: rows.map(r => ({ parameter_id: r.parameter_id, valeur_num: r.valeur_num, valeur_text: r.valeur_text, result_flag: r.result_flag, observation: r.observation, conformite: r.conformite })) };
       const r = await client.put(`/qhse/analyses/analyses/${id}/results`, payload); apply(r.data); setMsg(t('qhse.ana.saved'));
     } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
@@ -99,7 +99,13 @@ export default function QhseAnalyseDetail() {
                     {FLAGS.map(x => <option key={x} value={x}>{t('qhse.flag.' + x)}</option>)}
                   </select>
                 </td>
-                <td><ConfBadge value={r.conformite} t={t} /></td>
+                <td>
+                  {r.result_flag === 'qualitatif' && !locked
+                    ? <select value={r.conformite || 'en_attente'} onChange={e => setRow(r.parameter_id, 'conformite', e.target.value)}>
+                        {['en_attente', 'conforme', 'non_conforme'].map(x => <option key={x} value={x}>{t('qhse.conf.' + x)}</option>)}
+                      </select>
+                    : <ConfBadge value={r.conformite} t={t} />}
+                </td>
                 <td><input value={r.observation ?? ''} disabled={locked} onChange={e => setRow(r.parameter_id, 'observation', e.target.value)} /></td>
               </tr>
             ))}

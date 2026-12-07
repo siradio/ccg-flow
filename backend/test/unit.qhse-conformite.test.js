@@ -86,3 +86,14 @@ test('TC12 — critère de contrôle numérique : seuils respectés/violés ; sa
   assert.equal(criteriaConformite({ valeur_num: 3 }, { type_critere: 'numerique' }), 'sans_spec');
   assert.equal(criteriaConformite({ valeur_num: '' }, avecSeuils), 'en_attente');
 });
+
+test('TC13 — résultat qualitatif : verdict manuel (conforme / non conforme), sinon en_attente', () => {
+  // Organoleptique : pas de seuil chiffré ; le labo pose le verdict à la main.
+  assert.equal(conformiteResultat({ result_flag: 'qualitatif', conformite: 'conforme' }, null), 'conforme');
+  assert.equal(conformiteResultat({ result_flag: 'qualitatif', conformite: 'non_conforme' }, null), 'non_conforme');
+  // Pas (encore) de verdict posé -> en attente, même avec une spéc résolue.
+  assert.equal(conformiteResultat({ result_flag: 'qualitatif' }, { critere: 'Caractéristique' }), 'en_attente');
+  assert.equal(conformiteResultat({ result_flag: 'qualitatif', conformite: 'en_attente' }, null), 'en_attente');
+  // Une valeur parasite n'est pas un verdict valide -> en attente.
+  assert.equal(conformiteResultat({ result_flag: 'qualitatif', conformite: 'sans_spec' }, null), 'en_attente');
+});
