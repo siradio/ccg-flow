@@ -23,6 +23,12 @@ function mostSpecific(specs) {
 function conformiteResultat(result, spec) {
   const flag = result.result_flag || 'numerique';
   if (flag === 'en_attente' || flag === 'invalide') return 'en_attente';
+  // Qualitatif (organoleptique, micro descriptif…) : pas de comparaison numérique possible, le
+  // verdict est posé MANUELLEMENT par le laboratoire (conforme / non conforme), sinon « en attente ».
+  // Aucune spécification chiffrée n'est requise (le critère reste informatif).
+  if (flag === 'qualitatif') {
+    return (result.conformite === 'conforme' || result.conformite === 'non_conforme') ? result.conformite : 'en_attente';
+  }
   if (!spec) return 'sans_spec';
   const min = spec.seuil_min != null ? Number(spec.seuil_min) : null;
   const max = spec.seuil_max != null ? Number(spec.seuil_max) : null;
