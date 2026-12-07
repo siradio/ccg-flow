@@ -6,6 +6,13 @@ import { useI18n } from '../../i18n/I18nContext';
 
 const money = (n) => (Number(n) || 0).toLocaleString('fr-FR') + ' GNF';
 const curMonth = () => new Date().toISOString().slice(0, 7);
+// Montant d'objectif (entier GNF) formaté avec séparateur de milliers pour la zone de saisie.
+// Champ vide -> affichage vide (ne force pas « 0 »).
+const fmtMontant = (v) => {
+  if (v === '' || v == null) return '';
+  const n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? Math.trunc(n).toLocaleString('fr-FR') : '';
+};
 
 // Saisie des objectifs par mois : une ligne par commercial (visible), objectif éditable, upsert en lot.
 export default function ObjectifsPage() {
@@ -68,8 +75,8 @@ export default function ObjectifsPage() {
                 <td>{r.code} — {r.prenom_affiche || ''} {r.nom_affiche || ''}</td>
                 <td>{r.business_unit_nom || '—'}</td>
                 <td style={{ textAlign: 'right' }}>
-                  <input type="number" min="0" step="1000" value={r.objectif_montant ?? 0} disabled={!canEdit}
-                    onChange={e => setObjectif(r.commercial_id, e.target.value)}
+                  <input type="text" inputMode="numeric" value={fmtMontant(r.objectif_montant)} disabled={!canEdit}
+                    onChange={e => setObjectif(r.commercial_id, e.target.value.replace(/\D/g, ''))}
                     style={{ width: 200, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
                 </td>
               </tr>
