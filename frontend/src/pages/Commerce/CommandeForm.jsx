@@ -72,9 +72,9 @@ export default function CommandeForm() {
       const n = Number(qty[p.product_id]);
       if (!Number.isInteger(n) || n <= 0) continue;
       const prix = Number(priceOf(p));
-      if (!Number.isFinite(prix)) continue;
-      by[p.unite] = (by[p.unite] || 0) + n;
-      montant += n * prix; lignes += 1;
+      by[p.unite] = (by[p.unite] || 0) + n;          // la quantité compte, tarif ou non
+      if (Number.isFinite(prix)) montant += n * prix; // le montant n'additionne que les lignes tarifées
+      lignes += 1;
     }
     return { by, montant, lignes };
   }, [catalogue, qty, beneficiaireType]);
@@ -292,8 +292,8 @@ export default function CommandeForm() {
                         const prix = priceOf(p);
                         const missing = prix == null;
                         const n = Number(qty[p.product_id]);
-                        const filled = Number.isInteger(n) && n > 0 && !missing;
-                        const montant = filled ? n * Number(prix) : 0;
+                        const filled = Number.isInteger(n) && n > 0;
+                        const montant = filled && !missing ? n * Number(prix) : 0;
                         return (
                           <tr key={p.product_id} style={{
                             background: filled ? 'var(--color-primary-soft)' : (i % 2 ? 'var(--color-hover)' : 'transparent'),
@@ -310,12 +310,12 @@ export default function CommandeForm() {
                                 : <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(prix)} <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>GNF</span></span>}
                             </td>
                             <td style={{ padding: '6px 14px', textAlign: 'center' }}>
-                              <input type="text" inputMode="numeric" value={qty[p.product_id] ?? ''} disabled={missing}
+                              <input type="text" inputMode="numeric" value={qty[p.product_id] ?? ''}
                                 onChange={e => setQ(p.product_id, e.target.value)}
                                 style={{
                                   width: 78, padding: '6px 8px', textAlign: 'center', borderRadius: 7,
                                   border: `1.5px solid ${filled ? 'var(--color-primary)' : 'var(--color-border-strong)'}`,
-                                  background: missing ? 'var(--color-hover)' : 'var(--color-bg)', color: 'var(--color-text)',
+                                  background: 'var(--color-bg)', color: 'var(--color-text)',
                                   fontVariantNumeric: 'tabular-nums', fontWeight: filled ? 700 : 400,
                                 }} />
                             </td>
