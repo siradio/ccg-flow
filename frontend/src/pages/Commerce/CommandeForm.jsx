@@ -27,6 +27,7 @@ export default function CommandeForm() {
   const [commercialId, setCommercialId] = useState('');
   const [grossisteId, setGrossisteId] = useState('');
   const [vehicleId, setVehicleId] = useState('');
+  const [buFilter, setBuFilter] = useState(''); // '' = toutes les BU (affichage uniquement)
   const [qty, setQty] = useState({});          // { product_id: '12' }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -171,6 +172,8 @@ export default function CommandeForm() {
     if (!byGroup[g]) { byGroup[g] = []; groups.push(g); }
     byGroup[g].push(p);
   }
+  // Filtre d'affichage par BU (les quantités saisies et les totaux portent sur TOUTES les BU).
+  const shownGroups = buFilter && byGroup[buFilter] ? [buFilter] : groups;
 
   const card = { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 10 };
   const lbl = { fontSize: 11, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: 4 };
@@ -183,7 +186,7 @@ export default function CommandeForm() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>{editing ? 'Modifier' : 'Nouveau'} bon de commande</h2>
           <span style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)', fontWeight: 700, padding: '4px 12px', borderRadius: 999, fontSize: 14 }}>
-            Toutes BU
+            {buFilter || 'Toutes BU'}
           </span>
           {tarifsManquants > 0 && (
             <span style={{ background: 'var(--color-warning-bg)', color: 'var(--color-warning-fg)', padding: '4px 10px', borderRadius: 999, fontSize: 12.5, fontWeight: 600 }}>
@@ -226,6 +229,13 @@ export default function CommandeForm() {
             </select>
           </div>
           <div>
+            <label style={lbl}>Afficher la BU</label>
+            <select value={buFilter} onChange={e => setBuFilter(e.target.value)} style={sel}>
+              <option value="">Toutes les BU</option>
+              {groups.map(g => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </div>
+          <div>
             <label style={lbl}>Remplissage véhicule</label>
             {gauges.length === 0 && <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>— aucune quantité —</div>}
             {gauges.map(g => {
@@ -265,7 +275,7 @@ export default function CommandeForm() {
                     Aucun produit commandable. Vérifiez l'unité de commande des Business Units (Référentiels) et les tarifs.
                   </td></tr>
                 )}
-                {groups.map(g => {
+                {shownGroups.map(g => {
                   const gUnite = byGroup[g][0]?.unite;
                   return (
                     <Fragment key={'grp' + g}>
