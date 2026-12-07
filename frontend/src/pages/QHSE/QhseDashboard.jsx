@@ -131,7 +131,7 @@ export default function QhseDashboard() {
 
       {/* KPIs */}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <Tile label={t('qhse.dash.analyses')} value={d.analyses.total}
+        <Tile label={t('qhse.dash.lotsAnalyses')} value={d.analyses.lots ?? d.analyses.total}
           hint={tAna == null ? t('qhse.dash.noVerdict') : `${tAna}% ${t('qhse.dash.conformes')}`}
           tone={tAna == null ? null : tAna >= 90 ? 'good' : tAna >= 70 ? 'warn' : 'bad'} />
         <Tile label={t('qhse.dash.production')} value={d.production.total}
