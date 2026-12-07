@@ -53,16 +53,17 @@ async function computeLines(beneficiaireType, inputLines) {
     if (!prod) throw err400(`Produit ${pid} introuvable ou non « produit fini ».`);
     const unite = prod.unite_commande;
     if (!unite) throw err400(`La Business Unit de « ${prod.designation} » n'a pas d'unité de commande : produit non commandable.`);
+    // Tarif OPTIONNEL : sans tarif actif, le produit reste commandable au prix 0 (à compléter plus
+    // tard dans Commerce → Tarifs). La quantité compte quand même dans le remplissage du véhicule.
     const tarif = await one(`SELECT id, prix FROM commande_tarifs WHERE product_id = $1 AND categorie_tarif = $2 AND actif`, [pid, categorie]);
-    if (!tarif) throw err400(`Tarif ${categorie} manquant pour « ${prod.designation} ».`);
-    const prix = Number(tarif.prix);
+    const prix = tarif ? Number(tarif.prix) : 0;
     const montantLigne = Math.round(prix * qte * 10000) / 10000;
     montant += montantLigne;
     if (unite === 'casier') casiers += qte; else if (unite === 'carton') cartons += qte;
     lines.push({
       product_id: pid, libelle_fige: prod.designation, business_unit_id: prod.business_unit_id,
       unite, quantite: qte, categorie_tarif: categorie,
-      prix_unitaire_fige: prix, montant_ligne: montantLigne, tarif_source_id: tarif.id,
+      prix_unitaire_fige: prix, montant_ligne: montantLigne, tarif_source_id: tarif ? tarif.id : null,
     });
   }
   return { categorie, lines, montant_total: montant, total_casiers: casiers, total_cartons: cartons,
