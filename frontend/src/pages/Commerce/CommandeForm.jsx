@@ -91,6 +91,9 @@ export default function CommandeForm() {
     });
   }, [totals, vehicleById, vehicleId]);
   const over = gauges.some(g => g.taux != null && g.taux > 100);
+  // Véhicule choisi mais sans AUCUNE capacité (casiers/cartons) renseignée → à compléter au référentiel.
+  const selVehicle = vehicleById[vehicleId];
+  const vehicleNoCap = !!selVehicle && !((selVehicle.capacite_casiers > 0) || (selVehicle.capacite_cartons > 0));
 
   const tarifsManquants = useMemo(() => catalogue.filter(p => priceOf(p) == null).length, [catalogue, beneficiaireType]);
 
@@ -237,7 +240,12 @@ export default function CommandeForm() {
           </div>
           <div>
             <label style={lbl}>Remplissage véhicule</label>
-            {gauges.length === 0 && <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>— aucune quantité —</div>}
+            {vehicleNoCap && (
+              <div style={{ fontSize: 12, color: 'var(--color-warning-fg)', background: 'var(--color-warning-bg)', padding: '6px 8px', borderRadius: 6, marginBottom: 6, lineHeight: 1.35 }}>
+                ⚠ Capacité non renseignée pour ce véhicule. À compléter dans <strong>Logistique → Parc de véhicules</strong> (capacité casiers / cartons).
+              </div>
+            )}
+            {gauges.length === 0 && !vehicleNoCap && <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>— aucune quantité —</div>}
             {gauges.map(g => {
               const color = g.taux == null ? '#9ca3af' : g.taux > 100 ? '#dc2626' : g.taux >= 100 ? '#16a34a' : '#d97706';
               return (
