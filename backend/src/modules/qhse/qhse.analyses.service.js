@@ -22,7 +22,7 @@ async function resolveSpec(parameterId, sample) {
 // ---- Échantillons ---------------------------------------------------------------------------
 async function listSamples() {
   return all(
-    `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle, bu.nom AS bu_nom,
+    `SELECT s.*, p.designation AS product_nom, COALESCE(p.format, f.libelle) AS format_libelle, bu.nom AS bu_nom,
             ent.code AS entite_code,
             (SELECT COUNT(*)::int FROM qhse_analyses a WHERE a.sample_id = s.id) AS nb_analyses
        FROM qhse_samples s
@@ -49,9 +49,12 @@ async function createSample(user, b) {
 // Catégorie du produit (pour la résolution de spécification par famille).
 async function sampleWithCategory(sampleId) {
   return one(
-    `SELECT s.*, p.category_id, ent.code AS entite_code FROM qhse_samples s
-      LEFT JOIN products p ON p.id = s.product_id
-      LEFT JOIN entities ent ON ent.id = s.entity_id WHERE s.id = $1`, [sampleId]);
+    `SELECT s.*, p.category_id, p.designation AS product_nom,
+            COALESCE(p.format, f.libelle) AS format_libelle, ent.code AS entite_code
+       FROM qhse_samples s
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN qhse_formats f ON f.id = s.format_id
+       LEFT JOIN entities ent ON ent.id = s.entity_id WHERE s.id = $1`, [sampleId]);
 }
 
 async function getSampleDetail(id) {
@@ -357,7 +360,7 @@ async function getAnalysisForPdf(id) {
       WHERE a.id = $1`, [id]);
   if (!a) return null;
   const sample = await one(
-    `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle
+    `SELECT s.*, p.designation AS product_nom, COALESCE(p.format, f.libelle) AS format_libelle
        FROM qhse_samples s
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
@@ -376,7 +379,7 @@ async function getAnalysisForPdf(id) {
 // { empty:true } s'il n'a aucune analyse validée. Conclusion = verdict global du lot.
 async function getSampleCertificate(sampleId) {
   const sample = await one(
-    `SELECT s.*, p.designation AS product_nom, f.libelle AS format_libelle, ent.code AS entite_code
+    `SELECT s.*, p.designation AS product_nom, COALESCE(p.format, f.libelle) AS format_libelle, ent.code AS entite_code
        FROM qhse_samples s
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
