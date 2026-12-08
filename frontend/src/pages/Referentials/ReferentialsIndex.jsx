@@ -118,6 +118,9 @@ const CONFIGS = {
     fields: [
       { key: 'code', group: 'refx.grp.identification', labelKey: 'refx.f.code', required: true },
       { key: 'designation', group: 'refx.grp.identification', labelKey: 'refx.f.designation', required: true },
+      // Format commercial pré-rempli depuis la fin de la désignation (ex. « 200 G », « 125ml*25 »),
+      // modifiable. casing:'none' pour ne pas altérer « 5L » / « 125ml*25 ». Laisser vide = auto au serveur.
+      { key: 'format', group: 'refx.grp.identification', labelKey: 'refx.f.format', casing: 'none', placeholderKey: 'refx.f.formatHint' },
       { key: 'code_barres', group: 'refx.grp.identification', labelKey: 'refx.f.code_barres' },
       { key: 'category_id', group: 'refx.grp.classement', labelKey: 'refx.f.category_id', type: 'fkSelect', listKey: 'categories', required: true },
       { key: 'sous_categorie', group: 'refx.grp.classement', labelKey: 'refx.f.sous_categorie' },

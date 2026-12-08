@@ -5,7 +5,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
-const EMPTY = { product_id: '', format_id: '', business_unit_id: '', entity_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
+const EMPTY = { product_id: '', business_unit_id: '', entity_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
 
 // Liste des échantillons de laboratoire + création. Un échantillon porte ensuite une ou plusieurs
 // analyses (écran détail). Lot 1 — démarrage physico-chimique.
@@ -13,7 +13,6 @@ export default function QhseAnalyses() {
   const { t } = useI18n();
   const [samples, setSamples] = useState([]);
   const [products, setProducts] = useState([]);
-  const [formats, setFormats] = useState([]);
   const [bus, setBus] = useState([]);
   const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
@@ -24,6 +23,8 @@ export default function QhseAnalyses() {
   // Liste proposée dans le sélecteur Produit : produits finis uniquement par défaut (type_article),
   // ou tous les produits. Le champ reste recherchable (filtrage à la frappe via SearchableSelect).
   const productOptions = onlyFinished ? products.filter(p => p.type_article === 'produit_fini') : products;
+  // Format du produit sélectionné (propriété du référentiel produit), affiché automatiquement.
+  const selectedProduct = products.find(p => String(p.id) === String(f.product_id));
   // Changement de filtre : si le produit sélectionné sort de la liste proposée, on l'efface.
   function switchFinished(v) {
     setOnlyFinished(v);
@@ -35,7 +36,6 @@ export default function QhseAnalyses() {
   useEffect(() => {
     load();
     client.get('/products').then(r => setProducts(r.data)).catch(() => {});
-    client.get('/qhse/referentials/formats').then(r => setFormats(r.data)).catch(() => {});
     client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
     client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
   }, []);
@@ -73,9 +73,9 @@ export default function QhseAnalyses() {
             </label>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.ana.format')}
-                <select value={f.format_id} onChange={e => set('format_id', e.target.value)}>
-                  <option value="">—</option>{formats.map(x => <option key={x.id} value={x.id}>{x.libelle}</option>)}
-                </select></label>
+                <input value={selectedProduct?.format || ''} readOnly placeholder="—"
+                  title={t('qhse.ana.formatAuto')}
+                  style={{ background: 'var(--color-hover)', color: 'var(--color-text-muted)' }} /></label>
               <label className="field" style={{ flex: '1 1 160px' }}>BU
                 <select value={f.business_unit_id} onChange={e => set('business_unit_id', e.target.value)}>
                   <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}

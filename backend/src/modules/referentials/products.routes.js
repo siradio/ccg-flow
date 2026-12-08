@@ -20,8 +20,27 @@ const OPTIONAL_COLS = [
   'cout_standard', 'prix_vente_ht', 'seuil_max', 'stock_securite',
   'delai_reappro_jours', 'gere_par_lot', 'gere_peremption', 'duree_conservation_jours',
   'methode_valorisation', 'fournisseur_principal_id',
+  // Format commercial (ex. « 200 G », « 125ml*25 ») — pré-rempli depuis la désignation (migration 158),
+  // modifiable, affiché automatiquement dans les analyses QHSE. Voir deriveFormat().
+  'format',
 ];
 const emptyToNull = v => (v === '' || v === undefined ? null : v);
+
+// Extrait le « format » de fin de désignation : un nombre + une unité, avec un éventuel
+// multiplicateur. Ex. : « Best Mayo 200 G » → « 200 G », « ... 125ml*25 » → « 125ml*25 ».
+function deriveFormat(designation) {
+  if (!designation) return null;
+  const m = String(designation).trim().match(/(\d+(?:[.,]\d+)?\s*[a-zA-Z]+(?:\s*[*x]\s*\d+)?)\s*$/i);
+  return m ? m[1].trim().replace(/\s+/g, ' ') : null;
+}
+
+// Pré-remplit `format` depuis la désignation quand il est absent ou vide (reste modifiable).
+function fillFormat(b, designation) {
+  if (b.format == null || String(b.format).trim() === '') {
+    const d = deriveFormat(designation);
+    if (d) b.format = d;
+  }
+}
 
 // type_article dérivé du code de la catégorie (même logique que la migration 047). Les catégories
 // « métier » (produit_fini / matiere_premiere / consommable) donnent le type ; tout le reste → 'autre'.
@@ -70,6 +89,7 @@ router.post('/', requireAuth, requireCreate, async (req, res, next) => {
   try {
     const b = req.body || {};
     if (!b.designation || !b.category_id) return res.status(400).json({ error: 'designation et category_id obligatoires.' });
+    fillFormat(b, b.designation);
     // N'insère que les colonnes réellement fournies → les défauts SQL (actif, methode_valorisation…) s'appliquent.
     const provided = OPTIONAL_COLS.filter(c => b[c] !== undefined);
     const typeArticle = await typeFromCategory(b.category_id);
@@ -87,6 +107,8 @@ router.put('/:id', requireAuth, requireEdit, async (req, res, next) => {
     const existing = await one('SELECT * FROM products WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Introuvable.' });
     const b = req.body || {};
+    // Format : si le champ est présent mais vidé, on le re-dérive de la désignation effective.
+    if (b.format !== undefined) fillFormat(b, b.designation !== undefined ? b.designation : existing.designation);
     // Clé absente du body → on garde l'existant ; clé présente (même vide) → mise à jour (vide = NULL).
     const editable = ['designation', 'category_id', ...OPTIONAL_COLS].filter(c => b[c] !== undefined);
     // type_article toujours re-dérivé de la catégorie effective (nouvelle si fournie, sinon existante),
