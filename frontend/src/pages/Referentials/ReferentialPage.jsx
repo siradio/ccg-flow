@@ -421,7 +421,7 @@ function filterOptions(field, items, entities, sites, lists = {}, t = (k) => k) 
 
 function renderValue(field, item, entities, sites, lists = {}, endpoint = '', t = (k) => k) {
   const value = item[field.key];
-  if (field.type === 'entitySelect') return entities.find(e => e.id === value)?.nom || value;
+  if (field.type === 'entitySelect') return entities.find(e => e.id === value)?.code || value;
   if (field.type === 'siteSelect') return sites.find(s => s.id === value)?.nom || value;
   if (field.type === 'fkSelect') return (lists[field.listKey] || []).find(o => o.id === value)?.nom || (value ? value : '—');
   if (field.type === 'multiEntity') return (item.entity_ids || []).map(id => entities.find(e => e.id === id)?.code).filter(Boolean).join(', ');
