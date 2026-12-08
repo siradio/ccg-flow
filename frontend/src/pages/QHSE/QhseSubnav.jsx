@@ -16,7 +16,9 @@ const TABS = [
   { to: '/qhse/non-conformites', sub: 'qhse.nc', key: 'qhse.nav.nc', c: '#f59e0b' },
   { to: '/qhse/liberation', sub: 'qhse.liberation', key: 'qhse.nav.liberation', c: '#22c55e' },
   { to: '/qhse/reclamations', sub: 'qhse.complaints', key: 'qhse.nav.complaints', c: '#f97316' },
-  { to: '/qhse/fournisseurs', sub: 'qhse.supplier_eval', key: 'qhse.nav.supplierEval', c: '#d97706' },
+  // Onglet « Fournisseurs » : regroupe Évaluation (qhse.supplier_eval) et Réclamations
+  // (qhse.supplier_complaints). Visible dès qu'un des deux est accordé ; destination = le 1er accessible.
+  { to: '/qhse/fournisseurs', sub: 'qhse.supplier_eval', altSub: 'qhse.supplier_complaints', altTo: '/qhse/fournisseurs/reclamations', key: 'qhse.nav.supplierEval', c: '#d97706' },
   { to: '/qhse/equipements', sub: 'qhse.equipment', key: 'qhse.nav.equipment', c: '#06b6d4' },
   { to: '/qhse/audits', sub: 'qhse.audits', key: 'qhse.nav.audits', c: '#8b5cf6' },
   { to: '/qhse/inspections', sub: 'qhse.hygiene', key: 'qhse.nav.hygiene', c: '#84cc16' },
@@ -27,16 +29,22 @@ const TABS = [
   { to: '/qhse/referentiels', sub: 'qhse.referentiels', key: 'qhse.nav.referentiels', c: '#64748b' },
 ];
 
+// Accès à un onglet : sous-module principal OU, le cas échéant, sous-module alternatif (onglet
+// regroupant deux domaines, ex. Fournisseurs = évaluation + réclamations).
+const tabVisible = (user, x) => hasSubModuleLevel(user, x.sub) || (x.altSub && hasSubModuleLevel(user, x.altSub));
+// Destination effective : le sous-module principal si accessible, sinon l'alternatif.
+const tabTarget = (user, x) => (hasSubModuleLevel(user, x.sub) ? x.to : x.altTo || x.to);
+
 export default function QhseSubnav() {
   const { user } = useAuth();
   const { t } = useI18n();
-  const tabs = TABS.filter(x => hasSubModuleLevel(user, x.sub));
+  const tabs = TABS.filter(x => tabVisible(user, x));
   return (
     <nav className="subnav">
       {tabs.map(x => (
         <NavLink
           key={x.to}
-          to={x.to}
+          to={tabTarget(user, x)}
           className={({ isActive }) => isActive ? 'active' : undefined}
           style={{ '--tab': x.c }}
         >
@@ -49,6 +57,6 @@ export default function QhseSubnav() {
 
 // Première destination QHSE accessible.
 export function firstQhseTarget(user) {
-  for (const x of TABS) if (hasSubModuleLevel(user, x.sub)) return x.to;
+  for (const x of TABS) if (tabVisible(user, x)) return tabTarget(user, x);
   return null;
 }
