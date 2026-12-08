@@ -138,6 +138,7 @@ app.use('/api/qhse/dashboard', require('./modules/qhse/qhse.dashboard.routes'));
 // Extension Qualité : réclamations clients (QUA-08) + évaluation fournisseurs (QUA-09).
 app.use('/api/qhse/complaints', require('./modules/qhse/qhse.complaints.routes'));
 app.use('/api/qhse/supplier-evaluations', require('./modules/qhse/qhse.supplier_eval.routes'));
+app.use('/api/qhse/supplier-complaints', require('./modules/qhse/qhse.supplier_complaints.routes'));
 app.use('/api/qhse/equipment', require('./modules/qhse/qhse.equipment.routes'));
 app.use('/api/qhse/audits', require('./modules/qhse/qhse.audits.routes'));
 // Volet Hygiène : inspections génériques.

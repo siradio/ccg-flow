@@ -153,4 +153,59 @@ async function generateSampleCertificatePdf({ sample, sections, globalConformite
   }, { footerNote: "Certificat d'analyse — généré automatiquement" });
 }
 
-module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf };
+// Fiche de réclamation FOURNISSEUR (PDF) — jointe à l'e-mail envoyé au fournisseur. Document en
+// français. `c` = réclamation enrichie (voir qhse.supplier_complaints.service.getDetail).
+const CATEGORIE = { matiere_premiere: 'Matière première', emballage: 'Emballage', autre: 'Autre' };
+async function generateSupplierComplaintPdf({ c, actions }) {
+  return renderPdf(doc => {
+    renderLetterhead(doc, 'Réclamation fournisseur', null);
+
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
+    doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
+    [
+      ['N° réclamation', c.numero || '—'],
+      ['Date', d(c.date_reclamation)],
+      ['Fournisseur', c.supplier_nom || '—'],
+      ['Catégorie', CATEGORIE[c.categorie] || '—'],
+      ['Produit / article', c.product_nom || '—'],
+      ['N° de lot', c.numero_lot || '—'],
+      ['Quantité concernée', c.quantite_concernee || '—'],
+      ['Type de réclamation', c.type_reclamation || '—'],
+      ['Gravité', c.severity_libelle || '—'],
+    ].forEach(([k, v]) => doc.text(`${k} : ${v}`));
+
+    doc.moveDown(0.5);
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Description de la réclamation');
+    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(c.description || '—');
+
+    if (c.investigation && String(c.investigation).trim()) {
+      doc.moveDown(0.5);
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Investigation');
+      doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(String(c.investigation).trim());
+    }
+
+    if ((actions || []).length) {
+      doc.moveDown(0.6);
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Actions attendues / de traitement');
+      doc.fillColor('black').font('Helvetica').moveDown(0.2);
+      simpleTable(doc, SUP_ACTION_COLS, (actions || []).map(a => ({
+        type: a.type_action === 'preventive' ? 'Préventive' : 'Corrective',
+        description: a.description || '—',
+        responsable: a.responsable || '—',
+        echeance: d(a.echeance),
+      })));
+    }
+
+    doc.moveDown(0.8).fontSize(9).fillColor(MUTED_GRAY)
+      .text('Merci de nous retourner votre analyse et les actions correctives envisagées dans les meilleurs délais.');
+    doc.fillColor('black');
+  }, { footerNote: 'Réclamation fournisseur — générée automatiquement' });
+}
+const SUP_ACTION_COLS = [
+  { label: 'Type', key: 'type', width: 75 },
+  { label: 'Action', key: 'description', width: 215 },
+  { label: 'Responsable', key: 'responsable', width: 110 },
+  { label: 'Échéance', key: 'echeance', width: 95, align: 'center' },
+];
+
+module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf, generateSupplierComplaintPdf };

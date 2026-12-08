@@ -3,6 +3,7 @@ import client from '../../api/client';
 import Modal from '../../components/Modal.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
+import QhseSupplierSubnav from './QhseSupplierSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
 import { useI18n } from '../../i18n/I18nContext';
@@ -42,6 +43,7 @@ export default function QhseSupplierEval() {
   return (
     <div>
       <QhseSubnav />
+      <QhseSupplierSubnav />
       <h1 className="page-title">{t('qhse.sev.title')}</h1>
       {canEdit && <button className="btn btn-primary" style={{ marginBottom: 12 }}
         onClick={() => setEditing({ supplier_id: '', date_evaluation: '', type: 'periodique', statut: 'en_cours', criteria: DEFAULT_CRITERIA.map(x => ({ ...x })), commentaire: '' })}>{t('qhse.sev.new')}</button>}

@@ -128,6 +128,8 @@ import QhseDashboard from './pages/QHSE/QhseDashboard';
 import QhseComplaints from './pages/QHSE/QhseComplaints';
 import QhseComplaintDetail from './pages/QHSE/QhseComplaintDetail';
 import QhseSupplierEval from './pages/QHSE/QhseSupplierEval';
+import QhseSupplierComplaints from './pages/QHSE/QhseSupplierComplaints';
+import QhseSupplierComplaintDetail from './pages/QHSE/QhseSupplierComplaintDetail';
 import QhseEquipment from './pages/QHSE/QhseEquipment';
 import QhseEquipmentDetail from './pages/QHSE/QhseEquipmentDetail';
 import QhseAudits from './pages/QHSE/QhseAudits';
@@ -142,7 +144,7 @@ import QhseActions from './pages/QHSE/QhseActions';
 
 const DSI_ANY = ['dsi.support', 'dsi.dashboard', 'dsi.parc', 'dsi.affectations', 'dsi.maintenance', 'dsi.tickets', 'dsi.activites', 'dsi.projets', 'dsi.risques', 'dsi.rapports', 'dsi.referentiels'];
 // Module QHSE — sous-modules accessibles (s'étoffe au fil des lots).
-const QHSE_ANY = ['qhse.labo', 'qhse.production', 'qhse.sampling', 'qhse.nc', 'qhse.liberation', 'qhse.expeditions', 'qhse.dashboard', 'qhse.complaints', 'qhse.supplier_eval', 'qhse.equipment', 'qhse.audits', 'qhse.hygiene', 'qhse.sst_risks', 'qhse.sst_accidents', 'qhse.documents', 'qhse.actions', 'qhse.referentiels'];
+const QHSE_ANY = ['qhse.labo', 'qhse.production', 'qhse.sampling', 'qhse.nc', 'qhse.liberation', 'qhse.expeditions', 'qhse.dashboard', 'qhse.complaints', 'qhse.supplier_eval', 'qhse.supplier_complaints', 'qhse.equipment', 'qhse.audits', 'qhse.hygiene', 'qhse.sst_risks', 'qhse.sst_accidents', 'qhse.documents', 'qhse.actions', 'qhse.referentiels'];
 
 export default function App() {
   return (
@@ -279,6 +281,8 @@ export default function App() {
         <Route path="qhse/reclamations" element={<RequireModule subModule="qhse.complaints"><QhseComplaints /></RequireModule>} />
         <Route path="qhse/reclamations/:id" element={<RequireModule subModule="qhse.complaints"><QhseComplaintDetail /></RequireModule>} />
         <Route path="qhse/fournisseurs" element={<RequireModule subModule="qhse.supplier_eval"><QhseSupplierEval /></RequireModule>} />
+        <Route path="qhse/fournisseurs/reclamations" element={<RequireModule subModule="qhse.supplier_complaints"><QhseSupplierComplaints /></RequireModule>} />
+        <Route path="qhse/fournisseurs/reclamations/:id" element={<RequireModule subModule="qhse.supplier_complaints"><QhseSupplierComplaintDetail /></RequireModule>} />
         <Route path="qhse/equipements" element={<RequireModule subModule="qhse.equipment"><QhseEquipment /></RequireModule>} />
         <Route path="qhse/equipements/:id" element={<RequireModule subModule="qhse.equipment"><QhseEquipmentDetail /></RequireModule>} />
         <Route path="qhse/audits" element={<RequireModule subModule="qhse.audits"><QhseAudits /></RequireModule>} />
