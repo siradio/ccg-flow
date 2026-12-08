@@ -67,14 +67,21 @@ async function getDashboard(filters = {}) {
   // qhse_analyses n'a pas de business_unit_id → filtre BU non applicable (entité + période OK).
   const fAna = cond(filters, '', { date: true, hasBu: false });
   // Nombre de LOTS analysés (distinct numero_lot) plutôt que le nombre total d'analyses : un lot
-  // peut faire l'objet de plusieurs analyses. Filtre entité/période porté par l'alias « a ».
-  const fAnaA = cond(filters, 'a.', { date: true, hasBu: false });
+  // peut faire l'objet de plusieurs analyses. qhse_analyses n'a pas de business_unit_id, mais
+  // l'ÉCHANTILLON porte l'entité ET la BU : on filtre donc entité/BU sur l'échantillon (s), et la
+  // période sur la date d'analyse (a) — ainsi la carte réagit bien aux filtres Entité et BU.
+  const lotsParts = [];
+  const lotsParams = [];
+  if (filters.entityId != null) { lotsParams.push(filters.entityId); lotsParts.push(`s.entity_id = $${lotsParams.length}`); }
+  if (filters.businessUnitId != null) { lotsParams.push(filters.businessUnitId); lotsParts.push(`s.business_unit_id = $${lotsParams.length}`); }
+  if (filters.from) { lotsParams.push(filters.from); lotsParts.push(`a.created_at >= $${lotsParams.length}`); }
+  if (filters.to) { lotsParams.push(filters.to); lotsParts.push(`a.created_at < ($${lotsParams.length}::date + 1)`); }
+  const lotsWhere = lotsParts.length ? 'WHERE ' + lotsParts.join(' AND ') : '';
   const analyses = {
     total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_analyses ${fAna.where ? 'WHERE ' + fAna.where : ''}`, fAna.params),
     lots: await scalar(
       `SELECT COUNT(DISTINCT COALESCE(NULLIF(s.numero_lot, ''), 'ech:' || s.id::text))::int AS n
-         FROM qhse_analyses a JOIN qhse_samples s ON s.id = a.sample_id
-        ${fAnaA.where ? 'WHERE ' + fAnaA.where : ''}`, fAnaA.params),
+         FROM qhse_analyses a JOIN qhse_samples s ON s.id = a.sample_id ${lotsWhere}`, lotsParams),
     parStatut: await countBy('qhse_analyses', 'statut', fAna),
     parConformite: await countBy('qhse_analyses', 'conformite', fAna),
   };
@@ -118,8 +125,28 @@ async function getDashboard(filters = {}) {
        LEFT JOIN qhse_nc_severities sv ON sv.id = n.severity_id
       ORDER BY n.created_at DESC LIMIT 20`, fNcList.params);
 
-  // Lots sous statut qualité : état instantané du stock, non rattaché à l'entité → non filtré.
-  const lots = await countBy('stock_lots', 'statut_qualite');
+  // Lots sous statut qualité : état instantané du stock. stock_lots ne porte ni entité ni BU ; on les
+  // rattache via le produit (product_entities pour l'entité, products.business_unit_id pour la BU),
+  // afin que la carte réponde aux filtres Entité et BU comme le reste du tableau de bord.
+  const lotsStatutParts = ['l.statut_qualite IS NOT NULL'];
+  const lotsStatutParams = [];
+  let lotsStatutJoin = '';
+  if (filters.entityId != null) {
+    lotsStatutParams.push(filters.entityId);
+    lotsStatutJoin += ' JOIN product_entities pe ON pe.product_id = l.product_id';
+    lotsStatutParts.push(`pe.entity_id = $${lotsStatutParams.length}`);
+  }
+  if (filters.businessUnitId != null) {
+    lotsStatutParams.push(filters.businessUnitId);
+    lotsStatutJoin += ' JOIN products p ON p.id = l.product_id';
+    lotsStatutParts.push(`p.business_unit_id = $${lotsStatutParams.length}`);
+  }
+  const lots = {};
+  for (const r of await all(
+    `SELECT l.statut_qualite AS k, COUNT(*)::int AS n FROM stock_lots l${lotsStatutJoin}
+      WHERE ${lotsStatutParts.join(' AND ')} GROUP BY l.statut_qualite`, lotsStatutParams)) {
+    lots[r.k] = r.n;
+  }
 
   // ── Volet HYGIÈNE (inspections) — indicateurs complets ───────────────────────────────────────
   const fHyFlux = cond(filters, '', { date: true });
