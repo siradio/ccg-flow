@@ -82,6 +82,14 @@ export default function QhseDashboard() {
   const setF = (k, v) => setFilters(f => ({ ...f, [k]: v }));
   const resetF = () => setFilters({ from: '', to: '', entityId: '', businessUnitId: '' });
 
+  // Cascade entité → BU : choisir une entité ne propose que ses BU (business_units.entity_id).
+  // Changer d'entité réinitialise la BU sélectionnée si elle ne relève plus de cette entité.
+  const shownBus = filters.entityId ? bus.filter(b => String(b.entity_id) === String(filters.entityId)) : bus;
+  const onEntityChange = (v) => setFilters(f => {
+    const keepBu = !v || bus.some(b => String(b.id) === String(f.businessUnitId) && String(b.entity_id) === String(v));
+    return { ...f, entityId: v, businessUnitId: keepBu ? f.businessUnitId : '' };
+  });
+
   if (!d) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;
 
   const tAna = tauxConformite(d.analyses.parConformite);
@@ -112,7 +120,7 @@ export default function QhseDashboard() {
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
           <span className="muted">{t('qhse.dash.entite')}</span>
-          <select value={filters.entityId} onChange={e => setF('entityId', e.target.value)}>
+          <select value={filters.entityId} onChange={e => onEntityChange(e.target.value)}>
             <option value="">{t('qhse.dash.toutes')}</option>
             {entities.map(e => <option key={e.id} value={e.id}>{e.code}</option>)}
           </select>
@@ -121,7 +129,7 @@ export default function QhseDashboard() {
           <span className="muted">{t('qhse.dash.bu')}</span>
           <select value={filters.businessUnitId} onChange={e => setF('businessUnitId', e.target.value)}>
             <option value="">{t('qhse.dash.tous')}</option>
-            {bus.map(b => <option key={b.id} value={b.id}>{b.nom}</option>)}
+            {shownBus.map(b => <option key={b.id} value={b.id}>{b.nom}</option>)}
           </select>
         </label>
         {(filters.from || filters.to || filters.entityId || filters.businessUnitId) && (

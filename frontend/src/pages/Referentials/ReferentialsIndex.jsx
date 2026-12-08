@@ -95,9 +95,12 @@ const CONFIGS = {
   },
   businessUnits: {
     titleKey: 'refx.title.businessUnits', endpoint: '/business-units', subModuleKey: 'referentiels.business_units',
+    filters: ['entity_id'],
     fields: [
       { key: 'code', labelKey: 'refx.f.code', required: true },
       { key: 'nom', labelKey: 'refx.f.nom', required: true },
+      // Entité (société) de rattachement de la BU (migration 159) — pilote la cascade du filtre QHSE.
+      { key: 'entity_id', labelKey: 'refx.f.entity_id', type: 'entitySelect', required: true },
       // Unité des bons de commande commerciaux. Laisser vide = BU non commandable (migration 157).
       { key: 'unite_commande', labelKey: 'refx.f.unite_commande', type: 'select', options: ['casier', 'carton', 'palette', 'sac'], optionNs: 'refx.unite_commande' },
     ],

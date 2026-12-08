@@ -107,14 +107,38 @@ async function saveHours(user, annee, rows) {
   return indicators(y);
 }
 
-async function indicators(annee) {
+// Indicateurs TF/TG, éventuellement filtrés par entité et/ou BU (filters = { entityId, businessUnitId }).
+// Les heures travaillées sont saisies par BU ; l'entité est portée par la BU (business_units.entity_id,
+// migration 159), d'où la jointure. Les accidents portent directement entité + BU.
+async function indicators(annee, filters = {}) {
   const y = Number(annee) || new Date().getFullYear();
-  const heuresRow = await one('SELECT COALESCE(SUM(heures),0)::float AS h FROM qhse_sst_hours WHERE annee = $1', [y]);
+
+  // Heures travaillées (dénominateur) : Σ des heures des BU retenues par le filtre.
+  const hParts = ['h.annee = $1'];
+  const hParams = [y];
+  let hJoin = '';
+  if (filters.entityId != null) {
+    hParams.push(filters.entityId);
+    hJoin = ' JOIN business_units bu ON bu.id = h.business_unit_id';
+    hParts.push(`bu.entity_id = $${hParams.length}`);
+  }
+  if (filters.businessUnitId != null) {
+    hParams.push(filters.businessUnitId);
+    hParts.push(`h.business_unit_id = $${hParams.length}`);
+  }
+  const heuresRow = await one(
+    `SELECT COALESCE(SUM(h.heures),0)::float AS h FROM qhse_sst_hours h${hJoin} WHERE ${hParts.join(' AND ')}`, hParams);
   const heures = heuresRow ? heuresRow.h : 0;
+
+  // Accidents (numérateur) : filtrés par entité / BU directement sur la fiche.
+  const aParts = ['date_evenement IS NOT NULL', 'EXTRACT(YEAR FROM date_evenement) = $1'];
+  const aParams = [y];
+  if (filters.entityId != null) { aParams.push(filters.entityId); aParts.push(`entity_id = $${aParams.length}`); }
+  if (filters.businessUnitId != null) { aParams.push(filters.businessUnitId); aParts.push(`business_unit_id = $${aParams.length}`); }
   const accRow = await one(
     `SELECT COUNT(*) FILTER (WHERE type_evenement = 'accident_arret')::int AS arret,
             COALESCE(SUM(jours_perdus),0)::int AS jours
-       FROM qhse_sst_accidents WHERE date_evenement IS NOT NULL AND EXTRACT(YEAR FROM date_evenement) = $1`, [y]);
+       FROM qhse_sst_accidents WHERE ${aParts.join(' AND ')}`, aParams);
   const nbAccidentsArret = accRow ? accRow.arret : 0;
   const joursPerdus = accRow ? accRow.jours : 0;
   const tf = heures > 0 ? Number(((nbAccidentsArret * 1e6) / heures).toFixed(2)) : null;

@@ -213,8 +213,9 @@ async function getDashboard(filters = {}) {
     avecArret: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_sst_accidents ${whereOf(`type_evenement = 'accident_arret'`, fEtat)}`, fEtat.params),
     parType: await countBy('qhse_sst_accidents', 'type_evenement', fFlux),
   };
-  // TF/TG : indice annuel de sinistralité (société), non filtré par entité/BU pour l'instant.
-  const sstIndicateurs = await require('./qhse.sst_accidents.service').indicators(new Date().getFullYear());
+  // TF/TG : indice annuel de sinistralité, filtré par entité/BU (heures = Σ des heures des BU de
+  // l'entité via business_units.entity_id ; accidents filtrés directement). Voir indicators().
+  const sstIndicateurs = await require('./qhse.sst_accidents.service').indicators(new Date().getFullYear(), filters);
   const documents = {
     total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_documents ${fFlux.where ? 'WHERE ' + fFlux.where : ''}`, fFlux.params),
     aReviser: await scalar(
