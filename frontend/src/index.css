@@ -317,6 +317,23 @@ tbody tr:hover .sticky-col {
   font-style: italic;
 }
 
+/* Ligne « libellé / valeur » des fiches QHSE (échantillon, lot, production…) : le libellé en gras
+   et la valeur séparés (sinon ils se collent, ex. « ProduitBEST YAOURT… »). */
+.kv {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+  align-items: baseline;
+}
+.kv > b {
+  min-width: 140px;
+  flex-shrink: 0;
+  color: var(--color-text);
+}
+.kv > b::after {
+  content: ' :';
+}
+
 .field {
   display: flex;
   flex-direction: column;
