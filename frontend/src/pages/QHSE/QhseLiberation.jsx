@@ -139,7 +139,7 @@ export default function QhseLiberation() {
           {recent.map(r => (
             <tr key={r.id}>
               <td>{r.date_decision || (r.created_at ? String(r.created_at).slice(0, 10) : '—')}</td>
-              <td>{r.numero_lot || '—'}</td><td>{r.product_nom || '—'}</td>
+              <td>{r.numero_lot || '—'}{r.hors_stock ? <span title={t('qhse.lib.horsStockHint')} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: '1px 6px', borderRadius: 6, background: 'var(--status-amber-bg,#fef3c7)', color: 'var(--status-amber-fg,#b45309)' }}>{t('qhse.lib.horsStock')}</span> : null}</td><td>{r.product_nom || '—'}</td>
               <td><StatutBadge value={r.decision} t={t} />{r.origine === 'auto' ? <AutoPill t={t} /> : null}</td>
               <td>{r.decideur || '—'}</td>
             </tr>

@@ -266,21 +266,41 @@ async function autoCreateNC(user, sample, analyses) {
 }
 
 async function autoReleaseLot(user, sample, analyses) {
-  const lot = await matchStockLot(sample);
-  if (!lot) return { type: 'release_no_lot' };                           // rien à libérer en stock
-  const decisions = await all('SELECT origine FROM qhse_lot_releases WHERE stock_lot_id = $1', [lot.id]);
-  if (decisions.some(d => d.origine !== 'auto')) return { type: 'release_manual_exists' };  // décision manuelle → intacte
-  if (decisions.some(d => d.origine === 'auto')) return { type: 'release_exists' };          // déjà libéré auto
   const anaId = analyses.length ? analyses[analyses.length - 1].id : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const lot = await matchStockLot(sample);
+  if (lot) {
+    // Lot présent dans le Stock : libération tracée + statut qualité appliqué sur stock_lots.
+    const decisions = await all('SELECT origine FROM qhse_lot_releases WHERE stock_lot_id = $1', [lot.id]);
+    if (decisions.some(d => d.origine !== 'auto')) return { type: 'release_manual_exists' };  // décision manuelle → intacte
+    if (decisions.some(d => d.origine === 'auto')) return { type: 'release_exists' };          // déjà libéré auto
+    await liberationService.createRelease(user, {
+      stock_lot_id: lot.id,
+      decision: 'libere',
+      motif: `Libération automatique — toutes les analyses de l'échantillon ${sample.numero || ''} sont conformes.`,
+      date_decision: today,
+      analysis_id: anaId,
+      origine: 'auto',
+    });
+    return { type: 'released', lot: lot.numero_lot };
+  }
+  // Lot analysé ABSENT du Stock : on enregistre quand même la libération (produit + n° lot), sans
+  // toucher au stock. Elle apparaît ainsi dans le volet « Libération des lots ».
+  if (!sample.product_id || !sample.numero_lot) return { type: 'release_no_lot' };
+  const existing = await one(
+    `SELECT id FROM qhse_lot_releases WHERE sample_id = $1 AND origine = 'auto' LIMIT 1`, [sample.id]);
+  if (existing) return { type: 'release_exists' };
   await liberationService.createRelease(user, {
-    stock_lot_id: lot.id,
+    product_id: sample.product_id,
+    numero_lot: sample.numero_lot,
+    sample_id: sample.id,
     decision: 'libere',
-    motif: `Libération automatique — toutes les analyses de l'échantillon ${sample.numero || ''} sont conformes.`,
-    date_decision: new Date().toISOString().slice(0, 10),
+    motif: `Libération automatique — toutes les analyses de l'échantillon ${sample.numero || ''} sont conformes (lot analysé hors stock).`,
+    date_decision: today,
     analysis_id: anaId,
     origine: 'auto',
   });
-  return { type: 'released', lot: lot.numero_lot };
+  return { type: 'released_offstock', lot: sample.numero_lot };
 }
 
 // Réouverture (dé-validation) d'une analyse validée, pour correction. Réservée au niveau édition
