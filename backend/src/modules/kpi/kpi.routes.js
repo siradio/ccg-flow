@@ -21,4 +21,9 @@ router.get('/stock', requireSubModule('kpi.stock'), async (req, res, next) => {
   catch (e) { next(e); }
 });
 
+router.get('/qhse', requireSubModule('qhse.dashboard'), async (req, res, next) => {
+  try { res.json(await service.getQhseKpi()); }
+  catch (e) { next(e); }
+});
+
 module.exports = router;
