@@ -41,7 +41,10 @@ router.get('/:id/pdf', requireRead, async (req, res, next) => {
     const a = await service.getAccidentDetail(Number(req.params.id));
     if (!a) return res.status(404).json({ error: 'Introuvable.' });
     const { generateAccidentDeclarationPdf } = require('./qhse.pdf');
-    const buf = await generateAccidentDeclarationPdf({ a });
+    const branding = require('../referentials/entity-branding.service');
+    let logoBuffer = null;
+    if (a.entity_id) { try { logoBuffer = (await branding.getEntityImages(a.entity_id)).logo || null; } catch { /* logo CCG par défaut */ } }
+    const buf = await generateAccidentDeclarationPdf({ a, logoBuffer });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="fiche-declaration-${a.numero || a.id}.pdf"`);
     res.send(buf);

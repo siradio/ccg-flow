@@ -5,6 +5,7 @@
 const { all, one, run } = require('../../db');
 const { sendMail, renderMailTemplate } = require('../../utils/mailer');
 const { generateSupplierComplaintPdf } = require('./qhse.pdf');
+const branding = require('../referentials/entity-branding.service');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 const STATUTS = ['ouverte', 'investigation', 'reponse', 'cloturee'];
@@ -143,7 +144,9 @@ async function sendToSupplier(user, id, extra = {}) {
     <p>Cordialement,<br>Service Qualité — Groupe CCG</p>`;
   const html = renderMailTemplate({ title: `Réclamation fournisseur ${c.numero || ''}`.trim(), bodyHtml });
 
-  const pdf = await generateSupplierComplaintPdf({ c, actions: c.actions });
+  let logoBuffer = null;
+  if (c.entity_id) { try { logoBuffer = (await branding.getEntityImages(c.entity_id)).logo || null; } catch { /* logo CCG par défaut */ } }
+  const pdf = await generateSupplierComplaintPdf({ c, actions: c.actions, logoBuffer });
   await sendMail({
     to,
     subject: `Réclamation qualité ${c.numero || ''} — Groupe CCG`.trim(),
