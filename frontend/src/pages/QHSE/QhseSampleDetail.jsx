@@ -6,6 +6,13 @@ import { useAuth } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
+// Date JJ/MM/AAAA, robuste aux horodatages ISO renvoyés par l'API (sinon « 2026-12-09T00:00:00.000Z »).
+const fdate = v => {
+  if (!v) return '—';
+  const iso = String(v).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : String(v);
+};
+
 async function openAuthenticatedFile(path) {
   const res = await client.get(path, { responseType: 'blob' });
   const url = URL.createObjectURL(res.data);
@@ -44,7 +51,7 @@ export default function QhseSampleDetail() {
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{s.product_nom || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</span></div>
         <div className="kv"><b>{t('qhse.dash.entite')}</b><span>{s.entite_code || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.lot')}</b><span>{s.numero_lot || '—'}</span></div>
-        <div className="kv"><b>DP / DE</b><span>{s.dp || '—'} / {s.de || '—'}</span></div>
+        <div className="kv"><b>DP / DE</b><span>{fdate(s.dp)} / {fdate(s.de)}</span></div>
         <div className="kv"><b>{t('qhse.ana.nature')}</b><span>{s.nature || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.motif')}</b><span>{s.motif || '—'}</span></div>
       </div>
