@@ -28,6 +28,7 @@ export default function QhseSampleDetail() {
   const [s, setS] = useState(null);
   const [types, setTypes] = useState([]);
   const [typeId, setTypeId] = useState('');
+  const [dateAnalyse, setDateAnalyse] = useState(() => new Date().toISOString().slice(0, 10));
 
   const load = () => client.get(`/qhse/analyses/samples/${id}`).then(r => setS(r.data)).catch(() => {});
   useEffect(() => {
@@ -37,7 +38,7 @@ export default function QhseSampleDetail() {
 
   async function addAnalysis() {
     if (!typeId) return;
-    await client.post('/qhse/analyses/analyses', { sample_id: Number(id), analysis_type_id: Number(typeId), technicien_id: user?.employee_id || null });
+    await client.post('/qhse/analyses/analyses', { sample_id: Number(id), analysis_type_id: Number(typeId), technicien_id: user?.employee_id || null, date_analyse: dateAnalyse || null });
     setTypeId(''); load();
   }
 
@@ -61,6 +62,10 @@ export default function QhseSampleDetail() {
           <option value="">{t('qhse.ana.addType')}</option>
           {types.map(x => <option key={x.id} value={x.id}>{x.libelle}</option>)}
         </select>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+          {t('qhse.ana.dateAnalyse')}
+          <input type="date" value={dateAnalyse} onChange={e => setDateAnalyse(e.target.value)} />
+        </label>
         <button className="btn btn-secondary btn-sm" onClick={addAnalysis} disabled={!typeId}>{t('qhse.ana.addAnalysis')}</button>
         {hasValidated && (
           <button className="btn btn-secondary btn-sm" style={{ marginLeft: 'auto' }}

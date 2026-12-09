@@ -47,6 +47,7 @@ const DOMAIN_TABS = [
   { key: 'achats', labelKey: 'dash.tab.achats', subModule: 'kpi.achats' },
   { key: 'rh', labelKey: 'dash.tab.rh', subModule: 'kpi.rh' },
   { key: 'stock', labelKey: 'dash.tab.stock', subModule: 'kpi.stock' },
+  { key: 'qhse', labelKey: 'dash.tab.qhse', subModule: 'qhse.dashboard' },
 ];
 
 function BarList({ entries, max, colorFor }) {
@@ -516,6 +517,125 @@ function StockKpiTab({ data }) {
   );
 }
 
+const LOT_STATUT_COLORS = {
+  libere: 'var(--status-green-fg)',
+  bloque: 'var(--status-red-fg)',
+  rebut: 'var(--status-neutral-fg)',
+  derogation: 'var(--status-amber-fg)',
+  en_attente: 'var(--color-text-muted)',
+};
+
+function QhseKpiTab({ data }) {
+  const { t, lang } = useI18n();
+  const loc = lang === 'en' ? 'en-US' : 'fr-FR';
+  const tauxConf = data.analyses_mois > 0
+    ? `${Math.round((data.analyses_conformes / data.analyses_mois) * 100)}%`
+    : '—';
+  const lotLabel = s => t(`dash.qhse.lot.${s}`) === `dash.qhse.lot.${s}` ? s : t(`dash.qhse.lot.${s}`);
+
+  return (
+    <>
+      <p style={{ marginBottom: 16 }}>
+        <Link to="/qhse/tableau-de-bord">{t('dash.tab.qhse')} →</Link>
+      </p>
+      <div className="kpi-grid">
+        <div className="card kpi-card">
+          <div className="kpi-value">{data.analyses_mois}</div>
+          <div className="kpi-label">{t('cockpit.qhse.analysesMois')}</div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-value">{tauxConf}</div>
+          <div className="kpi-label">{t('cockpit.qhse.tauxConf')}</div>
+        </div>
+        <div className="card kpi-card" style={{ background: data.analyses_nc > 0 ? 'var(--color-warning-bg)' : undefined }}>
+          <div className="kpi-value">{data.analyses_nc}</div>
+          <div className="kpi-label">{t('dash.qhse.analysesNc')}</div>
+        </div>
+        <div className="card kpi-card" style={{ background: data.nc_ouvertes > 0 ? 'var(--color-warning-bg)' : undefined }}>
+          <div className="kpi-value">{data.nc_ouvertes}</div>
+          <div className="kpi-label">{t('cockpit.qhse.ncOuvertes')}</div>
+        </div>
+        <div className="card kpi-card" style={{ background: data.lots_bloques > 0 ? 'var(--color-danger-soft)' : undefined }}>
+          <div className="kpi-value">{data.lots_bloques}</div>
+          <div className="kpi-label">{t('cockpit.qhse.lotsBloques')}</div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-value">{data.reclamations_ouvertes}</div>
+          <div className="kpi-label">{t('cockpit.qhse.reclamations')}</div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-value">{data.reclamations_fourn_ouvertes}</div>
+          <div className="kpi-label">{t('cockpit.qhse.reclamationsFourn')}</div>
+        </div>
+        <div className="card kpi-card" style={{ background: data.actions_retard > 0 ? 'var(--color-warning-bg)' : undefined }}>
+          <div className="kpi-value">{data.actions_retard}</div>
+          <div className="kpi-label">{t('cockpit.qhse.actionsRetard')}</div>
+        </div>
+      </div>
+
+      <div className="dashboard-columns">
+        <section className="card">
+          <h2>{t('dash.qhse.lotsTitle')}</h2>
+          <BarList
+            entries={data.lotsParStatut.map(e => ({ label: lotLabel(e.label), count: e.count, code: e.label }))}
+            colorFor={label => {
+              const e = data.lotsParStatut.find(x => lotLabel(x.label) === label);
+              return LOT_STATUT_COLORS[e?.label] || 'var(--color-primary)';
+            }}
+          />
+        </section>
+
+        <section className="card">
+          <h2>{t('dash.qhse.ncGraviteTitle')}</h2>
+          <BarList entries={data.ncParGravite.map(e => ({ label: e.label, count: e.count }))} />
+        </section>
+      </div>
+
+      <section className="card">
+        <h2>{t('dash.qhse.ncListTitle')}</h2>
+        {data.ncOuvertesListe.length === 0 ? <p className="empty-row">{t('dash.qhse.noNc')}</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t('dash.qhse.th.nc')}</th><th>{t('dash.qhse.th.desc')}</th><th>{t('dash.qhse.th.statut')}</th><th>{t('dash.th.date')}</th></tr></thead>
+              <tbody>
+                {data.ncOuvertesListe.map((n, i) => (
+                  <tr key={i}>
+                    <td>{n.numero || '—'}</td>
+                    <td>{n.description || '—'}</td>
+                    <td>{n.statut}</td>
+                    <td>{n.created_at ? new Date(n.created_at).toLocaleDateString(loc) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>{t('dash.qhse.actionsTitle')}</h2>
+        {data.actionsRetardListe.length === 0 ? <p className="empty-row">{t('dash.qhse.noAction')}</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t('dash.qhse.th.nc')}</th><th>{t('dash.qhse.th.desc')}</th><th>{t('dash.qhse.th.resp')}</th><th>{t('dash.qhse.th.echeance')}</th></tr></thead>
+              <tbody>
+                {data.actionsRetardListe.map((a, i) => (
+                  <tr key={i}>
+                    <td>{a.numero || '—'}</td>
+                    <td>{a.description || '—'}</td>
+                    <td>{a.responsable || '—'}</td>
+                    <td style={{ color: 'var(--status-red-fg)', fontWeight: 600 }}>{a.echeance ? new Date(a.echeance).toLocaleDateString(loc) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
 export default function Dashboard() {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -526,6 +646,7 @@ export default function Dashboard() {
   const [achats, setAchats] = useState(null);
   const [rh, setRh] = useState(null);
   const [stock, setStock] = useState(null);
+  const [qhse, setQhse] = useState(null);
   const [bus, setBus] = useState([]);          // BU visibles (filtre KPI achats)
   const [achatsBu, setAchatsBu] = useState(''); // BU sélectionnée pour les KPI achats
   const canAchats = allowedTabs.some(tb => tb.key === 'achats');
@@ -534,6 +655,7 @@ export default function Dashboard() {
     client.get('/dashboard').then(res => setData(res.data));
     if (allowedTabs.some(tb => tb.key === 'rh')) client.get('/kpi/rh').then(res => setRh(res.data));
     if (allowedTabs.some(tb => tb.key === 'stock')) client.get('/kpi/stock').then(res => setStock(res.data));
+    if (allowedTabs.some(tb => tb.key === 'qhse')) client.get('/kpi/qhse').then(res => setQhse(res.data));
     if (canAchats) client.get('/business-units/mine').then(res => setBus(res.data)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -563,6 +685,7 @@ export default function Dashboard() {
       {tab === 'achats' && <AchatsKpiTab data={achats} bus={bus} achatsBu={achatsBu} setAchatsBu={setAchatsBu} />}
       {tab === 'rh' && (rh ? <RhKpiTab data={rh} /> : <p>{t('prd.loading')}</p>)}
       {tab === 'stock' && (stock ? <StockKpiTab data={stock} /> : <p>{t('prd.loading')}</p>)}
+      {tab === 'qhse' && (qhse ? <QhseKpiTab data={qhse} /> : <p>{t('prd.loading')}</p>)}
     </div>
   );
 }

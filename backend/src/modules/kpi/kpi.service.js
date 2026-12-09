@@ -203,4 +203,33 @@ async function getStockKpi() {
   };
 }
 
-module.exports = { getAchatsKpi, getRhKpi, getStockKpi };
+// Indicateurs QHSE pour le tableau de bord principal (lecture seule, agrège l'existant).
+async function getQhseKpi() {
+  const tiles = await one(
+    `SELECT
+      (SELECT COUNT(*) FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_mois,
+      (SELECT COUNT(*) FILTER (WHERE conformite = 'conforme') FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_conformes,
+      (SELECT COUNT(*) FILTER (WHERE conformite = 'non_conforme') FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_nc,
+      (SELECT COUNT(*) FROM qhse_nonconformities WHERE statut <> 'cloturee')::int AS nc_ouvertes,
+      (SELECT COUNT(*) FROM stock_lots WHERE statut_qualite = 'bloque')::int AS lots_bloques,
+      (SELECT COUNT(*) FROM qhse_complaints WHERE statut <> 'cloturee')::int AS reclamations_ouvertes,
+      (SELECT COUNT(*) FROM qhse_supplier_complaints WHERE statut <> 'cloturee')::int AS reclamations_fourn_ouvertes,
+      (SELECT COUNT(*) FROM qhse_actions WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE)::int AS actions_retard`);
+  const lotsParStatut = await all(
+    `SELECT COALESCE(statut_qualite, 'en_attente') AS label, COUNT(*)::int AS count
+       FROM stock_lots GROUP BY COALESCE(statut_qualite, 'en_attente') ORDER BY count DESC`);
+  const ncParGravite = await all(
+    `SELECT COALESCE(sev.libelle, '—') AS label, COUNT(*)::int AS count
+       FROM qhse_nonconformities nc LEFT JOIN qhse_nc_severities sev ON sev.id = nc.severity_id
+      WHERE nc.statut <> 'cloturee' GROUP BY sev.libelle ORDER BY count DESC`);
+  const ncOuvertesListe = await all(
+    `SELECT numero, description, statut, created_at FROM qhse_nonconformities
+      WHERE statut <> 'cloturee' ORDER BY created_at DESC LIMIT 8`);
+  const actionsRetardListe = await all(
+    `SELECT numero, description, responsable, echeance FROM qhse_actions
+      WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE
+      ORDER BY echeance ASC LIMIT 8`);
+  return { ...tiles, lotsParStatut, ncParGravite, ncOuvertesListe, actionsRetardListe };
+}
+
+module.exports = { getAchatsKpi, getRhKpi, getStockKpi, getQhseKpi };
