@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
@@ -15,6 +15,7 @@ const YEARS = [nowYear - 2, nowYear - 1, nowYear, nowYear + 1];
 export default function QhseSstAccidents() {
   const { t } = useI18n();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const canEdit = hasSubModuleLevel(user, 'qhse.sst_accidents', 'ajout');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
@@ -30,8 +31,13 @@ export default function QhseSstAccidents() {
 
   async function create(e) {
     e.preventDefault(); setErr('');
-    try { await client.post('/qhse/sst/accidents', f); setF(EMPTY); setOpen(false); load(); }
-    catch (e2) { setErr(e2.response?.data?.error || t('rh.saveError')); }
+    try {
+      // On enchaîne directement sur la fiche complète (7 sections) : plus besoin de rouvrir le détail.
+      const r = await client.post('/qhse/sst/accidents', f);
+      setF(EMPTY); setOpen(false);
+      if (r.data?.id) navigate(`/qhse/sst/accidents/${r.data.id}`);
+      else load();
+    } catch (e2) { setErr(e2.response?.data?.error || t('rh.saveError')); }
   }
 
   return (
