@@ -41,15 +41,20 @@ function fmtResult(r) {
   return r.valeur_text || '—';
 }
 
+// PDFKit n'utilise que les polices standard (Helvetica, encodage WinAnsi) qui ne contiennent pas les
+// symboles ≤ / ≥ : ils s'affichaient en caractères parasites (« "d » au lieu de « ≤ »). On les
+// remplace par leurs équivalents ASCII dans tout texte rendu au PDF (critère saisi, seuils, etc.).
+const pdfSafe = s => (s == null ? '' : String(s)).replace(/≤/g, '<=').replace(/≥/g, '>=');
+
 // Critère affiché : critère qualitatif (texte) prioritaire, sinon encadrement numérique des seuils.
 function fmtCritere(r) {
-  if (r.critere && String(r.critere).trim()) return String(r.critere).trim();
+  if (r.critere && String(r.critere).trim()) return pdfSafe(String(r.critere).trim());
   const min = numTrim(r.seuil_min);
   const max = numTrim(r.seuil_max);
   const u = r.unite ? ` ${r.unite}` : '';
   if (min != null && max != null) return `${min} – ${max}${u}`;
-  if (max != null) return `≤ ${max}${u}`;
-  if (min != null) return `≥ ${min}${u}`;
+  if (max != null) return pdfSafe(`≤ ${max}${u}`);
+  if (min != null) return pdfSafe(`≥ ${min}${u}`);
   return '—';
 }
 
@@ -85,7 +90,7 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
       : (CONCLUSION[analysis.conformite] || CONCLUSION.sans_spec);
     doc.moveDown(0.6);
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Conclusion');
-    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(conclusion);
+    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(pdfSafe(conclusion));
 
     doc.moveDown(0.6).fontSize(9);
     if (analysis.statut === 'valide') {
@@ -145,7 +150,7 @@ async function generateSampleCertificatePdf({ sample, sections, globalConformite
     doc.fillColor('black').font('Helvetica').moveDown(0.3);
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Conclusion');
     doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2)
-      .text((conclusion && String(conclusion).trim()) ? String(conclusion).trim() : '—');
+      .text((conclusion && String(conclusion).trim()) ? pdfSafe(String(conclusion).trim()) : '—');
 
     doc.moveDown(0.6).fontSize(9).fillColor(MUTED_GRAY)
       .text(`Validé par ${validatorNom || '—'}${validatedAt ? ' le ' + d(validatedAt) : ''}`);
@@ -176,12 +181,12 @@ async function generateSupplierComplaintPdf({ c, actions }) {
 
     doc.moveDown(0.5);
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Description de la réclamation');
-    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(c.description || '—');
+    doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(pdfSafe(c.description) || '—');
 
     if (c.investigation && String(c.investigation).trim()) {
       doc.moveDown(0.5);
       doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Investigation');
-      doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(String(c.investigation).trim());
+      doc.fillColor('black').font('Helvetica').fontSize(10).moveDown(0.2).text(pdfSafe(String(c.investigation).trim()));
     }
 
     if ((actions || []).length) {
@@ -190,7 +195,7 @@ async function generateSupplierComplaintPdf({ c, actions }) {
       doc.fillColor('black').font('Helvetica').moveDown(0.2);
       simpleTable(doc, SUP_ACTION_COLS, (actions || []).map(a => ({
         type: a.type_action === 'preventive' ? 'Préventive' : 'Corrective',
-        description: a.description || '—',
+        description: pdfSafe(a.description) || '—',
         responsable: a.responsable || '—',
         echeance: d(a.echeance),
       })));
@@ -218,7 +223,7 @@ const SST_CLASS = {
   presque_accident: "Presqu'accident", situation_dangereuse: 'Situation dangereuse',
 };
 const oui = v => (v === true ? 'Oui' : v === false ? 'Non' : '—');
-const txt = v => (v != null && String(v).trim() ? String(v).trim() : '—');
+const txt = v => (v != null && String(v).trim() ? pdfSafe(String(v).trim()) : '—');
 
 async function generateAccidentDeclarationPdf({ a }) {
   return renderPdf(doc => {
