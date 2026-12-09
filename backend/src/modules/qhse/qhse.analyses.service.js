@@ -108,10 +108,9 @@ async function getAnalysisDetail(id) {
        FROM qhse_analyses a JOIN qhse_analysis_types t ON t.id = a.analysis_type_id WHERE a.id = $1`, [id]);
   if (!a) return null;
   const sample = await sampleWithCategory(a.sample_id);
-  const results = await all(
-    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.type_resultat, p.ordre
-       FROM qhse_results r JOIN qhse_parameters p ON p.id = r.parameter_id
-      WHERE r.analysis_id = $1 ORDER BY p.ordre, p.libelle`, [id]);
+  // Résultats enrichis de la spécification résolue (seuils / critère), pour afficher la colonne
+  // « Critère » à l'écran comme sur le bulletin (spec_id figé si validé, sinon spéc en vigueur).
+  const results = await resultsWithSpec(id, sample);
   return { ...a, sample, results };
 }
 
@@ -364,7 +363,7 @@ async function saveMicroOps(user, analysisId, b) {
 // sinon on résout la spéc en vigueur (bulletin provisoire). Partagé bulletin unitaire / certificat.
 async function resultsWithSpec(analysisId, sampleCtx) {
   const results = await all(
-    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.ordre, p.methode, p.precision_decimales,
+    `SELECT r.*, p.libelle AS param_libelle, p.unite, p.type_resultat, p.ordre, p.methode, p.precision_decimales,
             sp.seuil_min, sp.seuil_max, sp.critere
        FROM qhse_results r
        JOIN qhse_parameters p ON p.id = r.parameter_id

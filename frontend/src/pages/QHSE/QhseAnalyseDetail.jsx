@@ -9,6 +9,18 @@ import QhseMicroForm from './QhseMicroForm';
 
 const FLAGS = ['qualitatif', 'quantitatif', 'semi_quantitatif', 'en_attente', 'invalide', 'non_detecte', 'inf_ld', 'inf_lq'];
 
+// Critère affiché (même logique que le bulletin PDF) : critère qualitatif prioritaire, sinon
+// encadrement des seuils. '—' si aucune spécification résolue (seuils non saisis au référentiel).
+const numTrim = v => (v == null || v === '' ? null : String(Number(v)));
+function fmtCritere(r) {
+  if (r.critere && String(r.critere).trim()) return String(r.critere).trim();
+  const min = numTrim(r.seuil_min), max = numTrim(r.seuil_max), u = r.unite ? ` ${r.unite}` : '';
+  if (min != null && max != null) return `${min} – ${max}${u}`;
+  if (max != null) return `≤ ${max}${u}`;
+  if (min != null) return `≥ ${min}${u}`;
+  return '—';
+}
+
 // Message de suite de la validation : issue de l'automatisme « décision du lot » (libération / NC).
 function autoMessage(auto, t) {
   if (!auto) return '';
@@ -83,7 +95,7 @@ export default function QhseAnalyseDetail() {
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>{t('qhse.ana.param')}</th><th>{t('qhse.ana.value')}</th><th>{t('qhse.ana.flag')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.obs')}</th>
+            <th>{t('qhse.ana.param')}</th><th>{t('qhse.ana.value')}</th><th>{t('qhse.ana.flag')}</th><th>{t('qhse.ana.critere')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.obs')}</th>
           </tr></thead>
           <tbody>
             {rows.map(r => (
@@ -99,6 +111,7 @@ export default function QhseAnalyseDetail() {
                     {FLAGS.map(x => <option key={x} value={x}>{t('qhse.flag.' + x)}</option>)}
                   </select>
                 </td>
+                <td style={{ whiteSpace: 'nowrap', color: fmtCritere(r) === '—' ? 'var(--color-text-muted)' : 'inherit' }}>{fmtCritere(r)}</td>
                 <td>
                   {r.result_flag === 'qualitatif' && !locked
                     ? <select value={r.conformite || 'en_attente'} onChange={e => setRow(r.parameter_id, 'conformite', e.target.value)}>
@@ -109,7 +122,7 @@ export default function QhseAnalyseDetail() {
                 <td><input value={r.observation ?? ''} disabled={locked} onChange={e => setRow(r.parameter_id, 'observation', e.target.value)} /></td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={5} className="empty-row">{t('qhse.ana.noParam')}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={6} className="empty-row">{t('qhse.ana.noParam')}</td></tr>}
           </tbody>
         </table>
       </div>
