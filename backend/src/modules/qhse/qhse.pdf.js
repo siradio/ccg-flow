@@ -208,4 +208,83 @@ const SUP_ACTION_COLS = [
   { label: 'Échéance', key: 'echeance', width: 95, align: 'center' },
 ];
 
-module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf, generateSupplierComplaintPdf };
+// --- Fiche de déclaration d'accident / incident / exposition (CQ-ER 001) ----------------------
+const SST_NATURE = {
+  accident_travail: "Accident du travail", incident_sans_blessure: 'Incident sans blessure',
+  exposition_produit: 'Exposition à un produit dangereux', presqu_accident: "Presqu'accident", autre: 'Autre',
+};
+const SST_CLASS = {
+  accident_arret: 'Accident avec arrêt', accident_sans_arret: 'Accident sans arrêt',
+  presque_accident: "Presqu'accident", situation_dangereuse: 'Situation dangereuse',
+};
+const oui = v => (v === true ? 'Oui' : v === false ? 'Non' : '—');
+const txt = v => (v != null && String(v).trim() ? String(v).trim() : '—');
+
+async function generateAccidentDeclarationPdf({ a }) {
+  return renderPdf(doc => {
+    renderLetterhead(doc, "Fiche de déclaration d'accident / incident / exposition", null);
+
+    const section = (title) => {
+      doc.moveDown(0.5).fontSize(10.5).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(title);
+      doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.15);
+    };
+    const line = (pairs) => doc.text(pairs.map(([k, v]) => `${k} : ${v}`).join('      '));
+    const para = (k, v) => doc.font('Helvetica-Bold').text(`${k} : `, { continued: true }).font('Helvetica').text(txt(v));
+
+    doc.fontSize(9).font('Helvetica').fillColor('black');
+    line([['Référence', txt(a.numero)], ["Date d'émission", d(a.date_emission)]]);
+
+    section('1. Identification de la personne concernée');
+    para('Nom et prénom', a.personne_nom);
+    line([['Fonction / Service', txt(a.personne_fonction)], ['Matricule', txt(a.personne_matricule)], ['Sexe', txt(a.personne_sexe)]]);
+    line([["Date de l'événement", d(a.date_evenement)], ['Heure', txt(a.heure_evenement)]]);
+    para('Lieu exact', a.lieu);
+
+    section("2. Type d'événement");
+    para("Type (fiche)", a.nature_evenement === 'autre' ? `Autre — ${txt(a.nature_autre)}` : (SST_NATURE[a.nature_evenement] || '—'));
+    para('Classification (SST / TF-TG)', SST_CLASS[a.type_evenement] || '—');
+
+    section("3. Description de l'événement");
+    para('Circonstances détaillées', a.description);
+    para("Tâche en cours au moment de l'événement", a.tache_en_cours);
+    para('Produit / équipement / machine impliqué(e)', a.equipement_implique);
+
+    section('4. Conséquences immédiates');
+    line([['Blessure / dommage corporel', oui(a.blessure)], ['Partie du corps atteinte', txt(a.partie_corps)]]);
+    para('Type de lésion', a.type_lesion);
+    line([['Exposition chimique / biologique', oui(a.exposition_chimique)], ['Produit concerné', txt(a.produit_expose)]]);
+    line([['Dommage matériel / environnemental', oui(a.dommage_materiel)]]);
+    if (a.dommage_description) para('Description du dommage', a.dommage_description);
+
+    section('5. Premiers secours et actions immédiates');
+    para('Mesures prises immédiatement', a.mesures_immediates);
+    para('Premiers soins prodigués par', a.premiers_soins_par);
+    line([['Transfert médical / consultation', oui(a.transfert_medical)], ['Lieu', txt(a.transfert_lieu)]]);
+    line([['Accident avec repos de guérison', oui(a.repos_guerison)], ['Durée estimée (jours)', a.jours_perdus != null ? String(a.jours_perdus) : '—']]);
+
+    section('6. Analyse et causes probables');
+    para('Cause directe', a.cause_directe);
+    para('Cause racine', a.cause_racine);
+    if (a.enquete) para('Enquête', a.enquete);
+
+    section('7. Validation');
+    doc.moveDown(0.2);
+    [
+      ['Déclarant', a.declarant_nom, a.declarant_date],
+      ['Chef de service', a.chef_service_nom, a.chef_service_date],
+      ['Responsable HSE / Qualité', a.responsable_hse_nom, a.responsable_hse_date],
+      ['Direction RH', a.direction_rh_nom, a.direction_rh_date],
+    ].forEach(([role, nom, date]) => {
+      doc.font('Helvetica').fontSize(9)
+        .text(`${role} : ${txt(nom)}`, { continued: true })
+        .fillColor(MUTED_GRAY).text(`     Signature : ______________     Date : ${d(date)}`).fillColor('black');
+      doc.moveDown(0.15);
+    });
+
+    doc.moveDown(0.4).fontSize(8).fillColor(MUTED_GRAY)
+      .text('Document confidentiel — données personnelles. Diffusion restreinte (SST / HSE / RH).');
+    doc.fillColor('black');
+  }, { footerNote: 'CQ-ER 001 — Fiche de déclaration (générée automatiquement)' });
+}
+
+module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf, generateSupplierComplaintPdf, generateAccidentDeclarationPdf };

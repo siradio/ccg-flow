@@ -4,6 +4,23 @@ const { all, one, run } = require('../../db');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 const STATUTS = ['declare', 'enquete', 'cloture'];
+// Coercition d'un booléen de formulaire (case à cocher / select Oui/Non) : '' ou null → NULL (non
+// renseigné), sinon true/false. Évite le 22P02 sur colonne boolean.
+const B = v => (v === '' || v == null ? null : (v === true || v === 'true' || v === 'on' || v === 1 || v === '1'));
+const numOrNull = v => (v === '' || v == null ? null : Number(v));
+
+// Champs texte libres de la fiche CQ-ER 001 persistés à l'édition (en plus des champs historiques).
+const TEXT_FIELDS = [
+  'unite_travail', 'lieu', 'description', 'enquete', 'causes',
+  'personne_nom', 'personne_fonction', 'personne_matricule', 'personne_sexe', 'heure_evenement',
+  'nature_evenement', 'nature_autre', 'tache_en_cours', 'equipement_implique',
+  'partie_corps', 'type_lesion', 'produit_expose', 'dommage_description',
+  'mesures_immediates', 'premiers_soins_par', 'transfert_lieu',
+  'cause_directe', 'cause_racine',
+  'declarant_nom', 'chef_service_nom', 'responsable_hse_nom', 'direction_rh_nom',
+];
+const DATE_FIELDS = ['date_evenement', 'date_emission', 'declarant_date', 'chef_service_date', 'responsable_hse_date', 'direction_rh_date'];
+const BOOL_FIELDS = ['blessure', 'exposition_chimique', 'dommage_materiel', 'transfert_medical', 'repos_guerison'];
 
 async function listAccidents() {
   return all(
@@ -17,11 +34,13 @@ async function listAccidents() {
 
 async function createAccident(user, b) {
   const a = await one(
-    `INSERT INTO qhse_sst_accidents (date_evenement, type_evenement, business_unit_id, entity_id, unite_travail, lieu, description, jours_perdus, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    `INSERT INTO qhse_sst_accidents
+       (date_evenement, type_evenement, business_unit_id, entity_id, unite_travail, lieu, description, jours_perdus,
+        personne_nom, personne_matricule, nature_evenement, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null, b.entity_id || null,
-      b.unite_travail || null, b.lieu || null, b.description || null,
-      b.jours_perdus === '' || b.jours_perdus == null ? null : Number(b.jours_perdus), user.id]
+      b.unite_travail || null, b.lieu || null, b.description || null, numOrNull(b.jours_perdus),
+      b.personne_nom || null, b.personne_matricule || null, b.nature_evenement || null, user.id]
   );
   const numero = 'SST-' + String(a.id).padStart(5, '0');
   await run('UPDATE qhse_sst_accidents SET numero = $1 WHERE id = $2', [numero, a.id]);
@@ -40,13 +59,22 @@ async function updateAccident(user, id, b) {
   if (!a) throw httpError(404, 'Événement introuvable.');
   if (a.statut === 'cloture') throw httpError(409, 'Événement clôturé : non modifiable.');
   const statut = b.statut && STATUTS.includes(b.statut) && b.statut !== 'cloture' ? b.statut : a.statut;
-  await run(
-    `UPDATE qhse_sst_accidents SET date_evenement=$1, type_evenement=$2, business_unit_id=$3, entity_id=$4, unite_travail=$5,
-            lieu=$6, description=$7, jours_perdus=$8, enquete=$9, causes=$10, statut=$11, updated_at=now() WHERE id=$12`,
-    [b.date_evenement || null, b.type_evenement || 'presque_accident', b.business_unit_id || null, b.entity_id || null, b.unite_travail || null,
-      b.lieu || null, b.description || null, b.jours_perdus === '' || b.jours_perdus == null ? null : Number(b.jours_perdus),
-      b.enquete || null, b.causes || null, statut, id]
-  );
+
+  // Builder dynamique : champs figés (type/BU/entité/jours/statut) + champs texte/date/booléens de la
+  // fiche CQ-ER 001. Toute colonne absente du payload reste inchangée côté formulaire (il renvoie tout).
+  const sets = ['updated_at = now()'];
+  const params = [];
+  const put = (col, val) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+  put('type_evenement', b.type_evenement || 'presque_accident');
+  put('business_unit_id', b.business_unit_id || null);
+  put('entity_id', b.entity_id || null);
+  put('jours_perdus', numOrNull(b.jours_perdus));
+  put('statut', statut);
+  for (const f of TEXT_FIELDS) if (f in b) put(f, b[f] || null);
+  for (const f of DATE_FIELDS) if (f in b) put(f, b[f] || null);
+  for (const f of BOOL_FIELDS) if (f in b) put(f, B(b[f]));
+  params.push(id);
+  await run(`UPDATE qhse_sst_accidents SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
   return getAccidentDetail(id);
 }
 

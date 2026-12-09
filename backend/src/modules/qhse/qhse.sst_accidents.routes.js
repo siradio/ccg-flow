@@ -35,6 +35,19 @@ router.post('/:id/close', requireEdit, async (req, res, next) => {
   try { res.json(await service.closeAccident(req.user, Number(req.params.id))); } catch (e) { next(e); }
 });
 
+// Fiche de déclaration pré-remplie (PDF, format officiel CQ-ER 001) à transmettre / imprimer.
+router.get('/:id/pdf', requireRead, async (req, res, next) => {
+  try {
+    const a = await service.getAccidentDetail(Number(req.params.id));
+    if (!a) return res.status(404).json({ error: 'Introuvable.' });
+    const { generateAccidentDeclarationPdf } = require('./qhse.pdf');
+    const buf = await generateAccidentDeclarationPdf({ a });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="fiche-declaration-${a.numero || a.id}.pdf"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
 // Heures travaillées (saisie mensuelle par BU) + indicateurs TF / TG.
 router.get('/hours/:annee', requireRead, async (req, res, next) => {
   try { res.json(await service.listHours(req.params.annee)); } catch (e) { next(e); }
