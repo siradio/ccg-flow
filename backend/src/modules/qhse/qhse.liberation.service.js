@@ -45,34 +45,48 @@ async function getLotDetail(lotId) {
   return { ...lot, history };
 }
 
-// Décisions récentes (toutes lots confondus).
+// Décisions récentes (toutes lots confondus). Le lot peut provenir du Stock (stock_lots) ou, pour
+// un lot analysé hors stock, être porté directement par la décision (product_id / numero_lot).
 async function listReleases() {
   return all(
-    `SELECT r.*, l.numero_lot, p.designation AS product_nom, n.numero AS nc_numero
+    `SELECT r.*,
+            COALESCE(l.numero_lot, r.numero_lot) AS numero_lot,
+            COALESCE(lp.designation, rp.designation) AS product_nom,
+            (r.stock_lot_id IS NULL) AS hors_stock,
+            n.numero AS nc_numero
        FROM qhse_lot_releases r
        LEFT JOIN stock_lots l ON l.id = r.stock_lot_id
-       LEFT JOIN products p ON p.id = l.product_id
+       LEFT JOIN products lp ON lp.id = l.product_id
+       LEFT JOIN products rp ON rp.id = r.product_id
        LEFT JOIN qhse_nonconformities n ON n.id = r.nc_id
       ORDER BY r.created_at DESC LIMIT 200`);
 }
 
 // Enregistre une décision et met à jour le statut qualité du lot dans la même transaction.
+// Lot adossé au Stock (stock_lot_id) OU lot analysé hors stock (product_id + numero_lot).
 async function createRelease(user, b) {
-  if (!b.stock_lot_id) throw httpError(400, 'Lot requis.');
   const statut = DECISION_STATUT[b.decision];
   if (!statut) throw httpError(400, 'Décision invalide.');
+  if (!b.stock_lot_id && !(b.product_id && b.numero_lot)) {
+    throw httpError(400, 'Lot requis (lot de stock, ou produit + n° de lot).');
+  }
   return withTransaction(async tx => {
-    const lot = await tx.one('SELECT id FROM stock_lots WHERE id = $1', [b.stock_lot_id]);
-    if (!lot) throw httpError(404, 'Lot introuvable.');
+    if (b.stock_lot_id) {
+      const lot = await tx.one('SELECT id FROM stock_lots WHERE id = $1', [b.stock_lot_id]);
+      if (!lot) throw httpError(404, 'Lot introuvable.');
+    }
     const rel = await tx.one(
       `INSERT INTO qhse_lot_releases
-         (stock_lot_id, decision, statut_qualite_applique, motif, decideur, date_decision, nc_id, analysis_id, origine, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [b.stock_lot_id, b.decision, statut, b.motif || null, b.decideur || null,
-        b.date_decision || null, b.nc_id || null, b.analysis_id || null,
-        b.origine === 'auto' ? 'auto' : 'manuel', user.id]
+         (stock_lot_id, product_id, numero_lot, sample_id, decision, statut_qualite_applique, motif, decideur, date_decision, nc_id, analysis_id, origine, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [b.stock_lot_id || null, b.product_id || null, b.numero_lot || null, b.sample_id || null,
+        b.decision, statut, b.motif || null, b.decideur || null, b.date_decision || null,
+        b.nc_id || null, b.analysis_id || null, b.origine === 'auto' ? 'auto' : 'manuel', user.id]
     );
-    await tx.run('UPDATE stock_lots SET statut_qualite = $1 WHERE id = $2', [statut, b.stock_lot_id]);
+    // Le statut qualité n'est appliqué qu'aux lots présents dans le Stock.
+    if (b.stock_lot_id) {
+      await tx.run('UPDATE stock_lots SET statut_qualite = $1 WHERE id = $2', [statut, b.stock_lot_id]);
+    }
     return rel;
   });
 }

@@ -122,8 +122,21 @@ router.get('/dashboard', requireSubModule('direction'), async (req, res, next) =
        FROM employees e LEFT JOIN business_units bu ON bu.id = e.business_unit_id
        WHERE e.statut = 'actif' GROUP BY bu.nom ORDER BY c DESC`);
 
+    // ---- QHSE (global, transverse) : qualité du mois + états ouverts ----
+    const qhse = await one(
+      `SELECT
+        (SELECT COUNT(*) FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_mois,
+        (SELECT COUNT(*) FILTER (WHERE conformite = 'conforme') FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_conformes,
+        (SELECT COUNT(*) FILTER (WHERE conformite = 'non_conforme') FROM qhse_analyses WHERE created_at >= date_trunc('month', CURRENT_DATE))::int AS analyses_nc,
+        (SELECT COUNT(*) FROM qhse_nonconformities WHERE statut <> 'cloturee')::int AS nc_ouvertes,
+        (SELECT COUNT(*) FROM stock_lots WHERE statut_qualite = 'bloque')::int AS lots_bloques,
+        (SELECT COUNT(*) FROM qhse_complaints WHERE statut <> 'cloturee')::int AS reclamations_ouvertes,
+        (SELECT COUNT(*) FROM qhse_supplier_complaints WHERE statut <> 'cloturee')::int AS reclamations_fourn_ouvertes,
+        (SELECT COUNT(*) FROM qhse_actions WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE)::int AS actions_retard`);
+
     res.json({
       rh: { ...rhTotals, parBu: rhParBu },
+      qhse,
       stock: {
         valeurTotale, parBu: stockParBu,
         rupture: stockStatuts.rupture, alerte: stockStatuts.alerte, nbProduits: stockStatuts.nb,
