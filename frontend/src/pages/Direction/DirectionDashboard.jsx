@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n/I18nContext';
 const BU_COLORS = ['#2454e0', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0891b2'];
 // Clés des rubriques/indicateurs (les libellés sont traduits au rendu via t('cockpit.rub.*') /
 // t('cockpit.kpi.*')). L'ordre définit l'ordre d'affichage des onglets.
-const RUBRIQUES = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh'];
+const RUBRIQUES = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh', 'qhse'];
 const PREF_KEY = 'direction_rubriques';
 const HERO_KPIS = ['stock', 'production', 'achats', 'rh'];
 const HERO_KEY = 'direction_hero';
@@ -348,8 +348,37 @@ export default function DirectionDashboard() {
         ) : <p className="empty-row" style={{ margin: '4px 0' }}>{t('cockpit.rh.fewHires')}</p>}
       </ModuleCard>
     ),
+    qhse: (() => {
+      const q = d.qhse || {};
+      const tauxConf = (q.analyses_conformes + q.analyses_nc) > 0
+        ? Math.round((q.analyses_conformes / (q.analyses_conformes + q.analyses_nc)) * 100) : null;
+      return (
+        <ModuleCard key="qhse" title={t('cockpit.rub.qhse')} accent="#0d9488">
+          <StatRow items={[
+            { label: t('cockpit.qhse.analysesMois'), value: nf(q.analyses_mois || 0), color: '#0d9488' },
+            { label: t('cockpit.qhse.tauxConf'), value: tauxConf == null ? '—' : `${tauxConf}%`, color: tauxConf == null ? undefined : tauxConf >= 90 ? '#15803d' : tauxConf >= 70 ? '#b45309' : '#b91c1c' },
+            { label: t('cockpit.qhse.ncOuvertes'), value: nf(q.nc_ouvertes || 0), color: (q.nc_ouvertes || 0) > 0 ? '#b45309' : '#15803d' },
+            { label: t('cockpit.qhse.lotsBloques'), value: nf(q.lots_bloques || 0), color: (q.lots_bloques || 0) > 0 ? '#b91c1c' : '#15803d' },
+          ]} />
+          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--color-text-muted)' }}>{t('cockpit.qhse.reclamations')}</span>
+              <strong>{nf(q.reclamations_ouvertes || 0)}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--color-text-muted)' }}>{t('cockpit.qhse.reclamationsFourn')}</span>
+              <strong>{nf(q.reclamations_fourn_ouvertes || 0)}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--color-text-muted)' }}>{t('cockpit.qhse.actionsRetard')}</span>
+              <strong style={{ color: (q.actions_retard || 0) > 0 ? '#b91c1c' : 'inherit' }}>{nf(q.actions_retard || 0)}</strong>
+            </div>
+          </div>
+        </ModuleCard>
+      );
+    })(),
   };
-  const ORDER = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh'];
+  const ORDER = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh', 'qhse'];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

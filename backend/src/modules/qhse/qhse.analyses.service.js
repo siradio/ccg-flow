@@ -7,6 +7,18 @@ const liberationService = require('./qhse.liberation.service');
 // Résout la spécification en vigueur pour un paramètre donné et un échantillon (produit / famille /
 // format). La plus spécifique l'emporte : produit+format > produit > famille+format > famille > générique.
 async function resolveSpec(parameterId, sample) {
+  let formatId = sample.format_id || null;
+  // Depuis la migration 158, le format est une propriété TEXTE du produit et l'échantillon ne porte
+  // plus de format_id. Pour que les spécifications définies PAR FORMAT (qhse_formats) continuent de
+  // s'appliquer, on retrouve le format_id correspondant au libellé du format produit (comparaison
+  // tolérante casse/espaces : « 500 ML » == « 500ml »).
+  if (!formatId && sample.product_format) {
+    const f = await one(
+      `SELECT id FROM qhse_formats
+        WHERE replace(lower(trim(libelle)), ' ', '') = replace(lower(trim($1)), ' ', '') LIMIT 1`,
+      [sample.product_format]);
+    if (f) formatId = f.id;
+  }
   const specs = await all(
     `SELECT * FROM qhse_specifications
       WHERE parameter_id = $1 AND actif = true
@@ -14,7 +26,7 @@ async function resolveSpec(parameterId, sample) {
         AND (category_id IS NULL OR category_id = $3)
         AND (format_id  IS NULL OR format_id  = $4)
       ORDER BY version DESC, id DESC`,
-    [parameterId, sample.product_id || null, sample.category_id || null, sample.format_id || null]
+    [parameterId, sample.product_id || null, sample.category_id || null, formatId]
   );
   return mostSpecific(specs);
 }
@@ -49,7 +61,7 @@ async function createSample(user, b) {
 // Catégorie du produit (pour la résolution de spécification par famille).
 async function sampleWithCategory(sampleId) {
   return one(
-    `SELECT s.*, p.category_id, p.designation AS product_nom,
+    `SELECT s.*, p.category_id, p.designation AS product_nom, p.format AS product_format,
             COALESCE(p.format, f.libelle) AS format_libelle, ent.code AS entite_code
        FROM qhse_samples s
        LEFT JOIN products p ON p.id = s.product_id
