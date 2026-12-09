@@ -27,6 +27,9 @@ router.get('/samples/:id', requireRead, async (req, res, next) => {
 router.post('/samples', requireCreate, async (req, res, next) => {
   try { res.status(201).json(await service.createSample(req.user, req.body || {})); } catch (e) { next(e); }
 });
+router.delete('/samples/:id', requireEdit, async (req, res, next) => {
+  try { res.json(await service.deleteSample(req.user, Number(req.params.id))); } catch (e) { next(e); }
+});
 // Certificat d'analyse consolidé : toutes les analyses VALIDÉES de l'échantillon en un seul PDF.
 router.get('/samples/:id/certificate', requireRead, async (req, res, next) => {
   try {

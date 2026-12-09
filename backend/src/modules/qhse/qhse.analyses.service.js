@@ -29,10 +29,22 @@ async function resolveSpec(parameterId, sample) {
 
 // ---- Échantillons ---------------------------------------------------------------------------
 async function listSamples() {
+  // verdict de l'échantillon = agrégat de ses analyses (NC dès qu'une analyse est NC ; conforme si
+  // toutes conformes ; sinon en attente). derniere_analyse = date d'analyse la plus récente
+  // (date_analyse saisie, à défaut validation, à défaut création).
   return all(
     `SELECT s.*, p.designation AS product_nom, COALESCE(p.format, f.libelle) AS format_libelle, bu.nom AS bu_nom,
             ent.code AS entite_code,
-            (SELECT COUNT(*)::int FROM qhse_analyses a WHERE a.sample_id = s.id) AS nb_analyses
+            (SELECT COUNT(*)::int FROM qhse_analyses a WHERE a.sample_id = s.id) AS nb_analyses,
+            (SELECT MAX(COALESCE(a.date_analyse, a.validated_at::date, a.created_at::date))
+               FROM qhse_analyses a WHERE a.sample_id = s.id) AS derniere_analyse,
+            CASE
+              WHEN EXISTS (SELECT 1 FROM qhse_analyses a WHERE a.sample_id = s.id AND a.conformite = 'non_conforme') THEN 'non_conforme'
+              WHEN (SELECT COUNT(*) FROM qhse_analyses a WHERE a.sample_id = s.id) > 0
+                   AND (SELECT COUNT(*) FROM qhse_analyses a WHERE a.sample_id = s.id AND a.conformite = 'conforme')
+                     = (SELECT COUNT(*) FROM qhse_analyses a WHERE a.sample_id = s.id) THEN 'conforme'
+              ELSE 'en_attente'
+            END AS verdict
        FROM qhse_samples s
        LEFT JOIN products p ON p.id = s.product_id
        LEFT JOIN qhse_formats f ON f.id = s.format_id
@@ -40,6 +52,19 @@ async function listSamples() {
        LEFT JOIN entities ent ON ent.id = s.entity_id
       ORDER BY s.created_at DESC`
   );
+}
+
+// Suppression d'un échantillon : refusée si une analyse validée existe (bulletin/libération émis →
+// traçabilité). Sinon, les analyses et leurs résultats sont supprimés en cascade (FK ON DELETE
+// CASCADE) ; les NC / libérations / contrôles liés voient leur sample_id remis à NULL (SET NULL).
+async function deleteSample(user, id) {
+  const sample = await one('SELECT id FROM qhse_samples WHERE id = $1', [id]);
+  if (!sample) throw httpError(404, 'Échantillon introuvable.');
+  const validee = await one(
+    `SELECT 1 FROM qhse_analyses WHERE sample_id = $1 AND statut = 'valide' LIMIT 1`, [id]);
+  if (validee) throw httpError(409, 'Impossible de supprimer : cet échantillon contient des analyses validées. Rouvrez-les d\'abord.');
+  await run('DELETE FROM qhse_samples WHERE id = $1', [id]);
+  return { deleted: true };
 }
 
 async function createSample(user, b) {
@@ -453,7 +478,7 @@ async function getSampleCertificate(sampleId) {
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
 module.exports = {
-  listSamples, createSample, getSampleDetail,
+  listSamples, createSample, getSampleDetail, deleteSample,
   createAnalysis, getAnalysisDetail, saveResults, validateAnalysis, reopenAnalysis, getAnalysisForPdf,
   getSampleCertificate, getMicroOps, saveMicroOps,
 };

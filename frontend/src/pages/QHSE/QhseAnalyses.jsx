@@ -4,8 +4,17 @@ import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
+import { ConfBadge } from './qhseConformite';
 
 const EMPTY = { product_id: '', business_unit_id: '', entity_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
+const EMPTY_FILTERS = { bu: '', format: '', nature: '', verdict: '', from: '', to: '' };
+
+// Date JJ/MM/AAAA robuste aux horodatages ISO.
+const fdate = v => {
+  if (!v) return '—';
+  const iso = String(v).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : String(v);
+};
 
 // Liste des échantillons de laboratoire + création. Un échantillon porte ensuite une ou plusieurs
 // analyses (écran détail). Lot 1 — démarrage physico-chimique.
@@ -19,6 +28,29 @@ export default function QhseAnalyses() {
   const [onlyFinished, setOnlyFinished] = useState(true); // défaut : ne proposer que les produits finis
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [flt, setFlt] = useState(EMPTY_FILTERS);
+  const setFilter = (k, v) => setFlt(p => ({ ...p, [k]: v }));
+
+  // Valeurs distinctes présentes dans les échantillons, pour les listes déroulantes de filtre.
+  const formatOptions = [...new Set(samples.map(s => s.format_libelle).filter(Boolean))].sort();
+  const natureOptions = [...new Set(samples.map(s => s.nature).filter(Boolean))].sort();
+
+  const filtered = samples.filter(s => {
+    if (flt.bu && String(s.business_unit_id) !== String(flt.bu)) return false;
+    if (flt.format && s.format_libelle !== flt.format) return false;
+    if (flt.nature && s.nature !== flt.nature) return false;
+    if (flt.verdict && s.verdict !== flt.verdict) return false;
+    const da = s.derniere_analyse ? String(s.derniere_analyse).slice(0, 10) : '';
+    if (flt.from && (!da || da < flt.from)) return false;
+    if (flt.to && (!da || da > flt.to)) return false;
+    return true;
+  });
+
+  async function remove(s) {
+    if (!window.confirm(t('qhse.ana.deleteConfirm'))) return;
+    try { await client.delete(`/qhse/analyses/samples/${s.id}`); load(); }
+    catch (e) { window.alert(e.response?.data?.error || t('rh.saveError')); }
+  }
 
   // Liste proposée dans le sélecteur Produit : produits finis uniquement par défaut (type_article),
   // ou tous les produits. Le champ reste recherchable (filtrage à la frappe via SearchableSelect).
@@ -102,21 +134,54 @@ export default function QhseAnalyses() {
         </div>
       )}
 
+      <div className="card" style={{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+        <label className="field" style={{ margin: 0 }}>BU
+          <select value={flt.bu} onChange={e => setFilter('bu', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.format')}
+          <select value={flt.format} onChange={e => setFilter('format', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{formatOptions.map(x => <option key={x} value={x}>{x}</option>)}
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.nature')}
+          <select value={flt.nature} onChange={e => setFilter('nature', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{natureOptions.map(x => <option key={x} value={x}>{x}</option>)}
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.conf')}
+          <select value={flt.verdict} onChange={e => setFilter('verdict', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>
+            <option value="conforme">{t('qhse.conf.conforme')}</option>
+            <option value="non_conforme">{t('qhse.conf.non_conforme')}</option>
+            <option value="en_attente">{t('qhse.conf.en_attente')}</option>
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.dateAnalyse')} ≥
+          <input type="date" value={flt.from} onChange={e => setFilter('from', e.target.value)} /></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.dateAnalyse')} ≤
+          <input type="date" value={flt.to} onChange={e => setFilter('to', e.target.value)} /></label>
+        <button className="btn btn-secondary btn-sm" onClick={() => setFlt(EMPTY_FILTERS)}>{t('qhse.ana.resetFilters')}</button>
+      </div>
+
       <div className="table-wrap">
         <table>
-          <thead><tr><th>N°</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.analyses')}</th><th></th></tr></thead>
+          <thead><tr><th>N°</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.dateAnalyse')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.analyses')}</th><th></th></tr></thead>
           <tbody>
-            {samples.map(s => (
+            {filtered.map(s => (
               <tr key={s.id}>
                 <td>{s.numero}</td>
                 <td>{s.product_nom || s.nature || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</td>
                 <td>{s.entite_code || '—'}</td>
                 <td>{s.numero_lot || '—'}</td>
+                <td>{fdate(s.derniere_analyse)}</td>
+                <td>{s.nb_analyses > 0 ? <ConfBadge value={s.verdict} t={t} /> : '—'}</td>
                 <td>{s.nb_analyses}</td>
-                <td><Link to={`/qhse/analyses/echantillon/${s.id}`}>{t('qhse.ana.open')}</Link></td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <Link to={`/qhse/analyses/echantillon/${s.id}`}>{t('qhse.ana.open')}</Link>
+                  {' · '}
+                  <a style={{ cursor: 'pointer', color: 'var(--status-red-fg)' }} onClick={() => remove(s)}>{t('qhse.ana.delete')}</a>
+                </td>
               </tr>
             ))}
-            {samples.length === 0 && <tr><td colSpan={6} className="empty-row">{t('qhse.ana.none')}</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={8} className="empty-row">{t('qhse.ana.none')}</td></tr>}
           </tbody>
         </table>
       </div>

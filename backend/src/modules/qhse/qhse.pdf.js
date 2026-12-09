@@ -74,7 +74,7 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
       ['Motif', sample.motif || '—'],
       ["Type d'analyse", analysis.type_libelle || '—'],
       ['Technicien', techNom || '—'],
-      ["Date d'analyse", d(analysis.date_analyse)],
+      ["Date d'analyse", d(analysis.date_analyse || analysis.validated_at || analysis.created_at)],
     ].forEach(([k, v]) => doc.text(`${k} : ${v}`));
 
     doc.moveDown(0.6);
