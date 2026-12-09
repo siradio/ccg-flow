@@ -7,26 +7,22 @@ const liberationService = require('./qhse.liberation.service');
 // Résout la spécification en vigueur pour un paramètre donné et un échantillon (produit / famille /
 // format). La plus spécifique l'emporte : produit+format > produit > famille+format > famille > générique.
 async function resolveSpec(parameterId, sample) {
-  let formatId = sample.format_id || null;
-  // Depuis la migration 158, le format est une propriété TEXTE du produit et l'échantillon ne porte
-  // plus de format_id. Pour que les spécifications définies PAR FORMAT (qhse_formats) continuent de
-  // s'appliquer, on retrouve le format_id correspondant au libellé du format produit (comparaison
-  // tolérante casse/espaces : « 500 ML » == « 500ml »).
-  if (!formatId && sample.product_format) {
-    const f = await one(
-      `SELECT id FROM qhse_formats
-        WHERE replace(lower(trim(libelle)), ' ', '') = replace(lower(trim($1)), ' ', '') LIMIT 1`,
-      [sample.product_format]);
-    if (f) formatId = f.id;
-  }
+  // Depuis la refonte (migration 158), le format est une propriété TEXTE du produit : l'échantillon
+  // ne porte plus de format_id, et le référentiel Format (qhse_formats, ex. « ERCA 125 g ») diverge
+  // du format texte du produit (ex. « 125g*4 »). On ne filtre donc PLUS sur le format :
+  //  • une spécification rattachée à un PRODUIT s'applique dès que le produit correspond (le produit
+  //    encode déjà son format — le format_id de la spéc devient redondant) ;
+  //  • une spécification générique ou par FAMILLE s'applique par famille.
+  // mostSpecific départage ensuite (produit > famille > générique).
   const specs = await all(
     `SELECT * FROM qhse_specifications
       WHERE parameter_id = $1 AND actif = true
-        AND (product_id IS NULL OR product_id = $2)
-        AND (category_id IS NULL OR category_id = $3)
-        AND (format_id  IS NULL OR format_id  = $4)
+        AND (
+          product_id = $2
+          OR (product_id IS NULL AND (category_id IS NULL OR category_id = $3))
+        )
       ORDER BY version DESC, id DESC`,
-    [parameterId, sample.product_id || null, sample.category_id || null, formatId]
+    [parameterId, sample.product_id || null, sample.category_id || null]
   );
   return mostSpecific(specs);
 }
