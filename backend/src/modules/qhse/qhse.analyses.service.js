@@ -449,6 +449,10 @@ async function getSampleCertificate(sampleId) {
       WHERE a.sample_id = $1 AND a.statut = 'valide'
       ORDER BY t.ordre, t.libelle`, [sampleId]);
   if (!analyses.length) return { empty: true };
+  // Ordre des sections sur le certificat : Organoleptique → Physico-Chimique → Microbiologique
+  // (demande métier). Détection par mot-clé, robuste au libellé exact ; les autres types suivent,
+  // en conservant l'ordre du référentiel (tri stable).
+  analyses.sort((x, y) => certSectionRank(x.type_libelle) - certSectionRank(y.type_libelle));
   const sampleCtx = await sampleWithCategory(sampleId);
   const sections = [];
   const verdicts = [];
@@ -473,6 +477,16 @@ async function getSampleCertificate(sampleId) {
     techNom: techs.size ? [...techs].join(', ') : null,
     validatorNom, validatedAt: lastValidatedAt,
   };
+}
+
+// Rang d'une section du certificat selon son type d'analyse (0 = en tête). Insensible à la casse et
+// aux accents ; les types non listés passent en fin (99), dans l'ordre du référentiel.
+function certSectionRank(libelle) {
+  const s = String(libelle || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  if (s.includes('organolept')) return 0;
+  if (s.includes('physico')) return 1;
+  if (s.includes('micro')) return 2;
+  return 99;
 }
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
