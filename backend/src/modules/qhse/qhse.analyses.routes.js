@@ -4,7 +4,15 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModule, requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.analyses.service');
+const branding = require('../referentials/entity-branding.service');
 const { generateAnalysisBulletinPdf, generateSampleCertificatePdf } = require('./qhse.pdf');
+
+// Logo de l'entité du document (configuré dans Admin → Documents) — p. ex. le logo SOGUIPAL sur les
+// documents SOGUIPAL ; retombe sur le logo CCG par défaut si l'entité n'en a pas ou en cas d'erreur.
+async function entityLogo(entityId) {
+  if (!entityId) return null;
+  try { return (await branding.getEntityImages(entityId)).logo || null; } catch { return null; }
+}
 
 const router = express.Router();
 const SUB = 'qhse.labo';
@@ -36,7 +44,7 @@ router.get('/samples/:id/certificate', requireRead, async (req, res, next) => {
     const data = await service.getSampleCertificate(Number(req.params.id));
     if (!data) return res.status(404).json({ error: 'Échantillon introuvable.' });
     if (data.empty) return res.status(400).json({ error: 'Aucune analyse validée pour cet échantillon.' });
-    const buf = await generateSampleCertificatePdf(data);
+    const buf = await generateSampleCertificatePdf({ ...data, logoBuffer: await entityLogo(data.sample.entity_id) });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="certificat-${data.sample.numero || req.params.id}.pdf"`);
     res.send(buf);
@@ -77,7 +85,7 @@ router.get('/analyses/:id/pdf', requireRead, async (req, res, next) => {
   try {
     const data = await service.getAnalysisForPdf(Number(req.params.id));
     if (!data) return res.status(404).json({ error: 'Introuvable.' });
-    const buf = await generateAnalysisBulletinPdf(data);
+    const buf = await generateAnalysisBulletinPdf({ ...data, logoBuffer: await entityLogo(data.analysis.entity_id || data.sample.entity_id) });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="bulletin-${data.analysis.id}.pdf"`);
     res.send(buf);

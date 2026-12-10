@@ -58,9 +58,9 @@ function fmtCritere(r) {
   return '—';
 }
 
-async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom, validatorNom }) {
+async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom, validatorNom, logoBuffer }) {
   return renderPdf(doc => {
-    renderLetterhead(doc, "Bulletin d'analyse", null);
+    renderLetterhead(doc, "Bulletin d'analyse", logoBuffer || null);
 
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
     doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
@@ -120,9 +120,9 @@ const resultRow = r => ({
 
 // Certificat d'analyse CONSOLIDÉ par échantillon : informations générales (une fois) + un tableau
 // par type d'analyse validé + conformité globale et conclusion du lot. Document en français.
-async function generateSampleCertificatePdf({ sample, sections, globalConformite, conclusion, techNom, validatorNom, validatedAt }) {
+async function generateSampleCertificatePdf({ sample, sections, globalConformite, conclusion, techNom, validatorNom, validatedAt, logoBuffer }) {
   return renderPdf(doc => {
-    renderLetterhead(doc, "Certificat d'analyse", null);
+    renderLetterhead(doc, "Certificat d'analyse", logoBuffer || null);
 
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
     doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
@@ -161,9 +161,9 @@ async function generateSampleCertificatePdf({ sample, sections, globalConformite
 // Fiche de réclamation FOURNISSEUR (PDF) — jointe à l'e-mail envoyé au fournisseur. Document en
 // français. `c` = réclamation enrichie (voir qhse.supplier_complaints.service.getDetail).
 const CATEGORIE = { matiere_premiere: 'Matière première', emballage: 'Emballage', autre: 'Autre' };
-async function generateSupplierComplaintPdf({ c, actions }) {
+async function generateSupplierComplaintPdf({ c, actions, logoBuffer }) {
   return renderPdf(doc => {
-    renderLetterhead(doc, 'Réclamation fournisseur', null);
+    renderLetterhead(doc, 'Réclamation fournisseur', logoBuffer || null);
 
     doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Informations générales');
     doc.fillColor('black').font('Helvetica').fontSize(9).moveDown(0.2);
@@ -225,9 +225,9 @@ const SST_CLASS = {
 const oui = v => (v === true ? 'Oui' : v === false ? 'Non' : '—');
 const txt = v => (v != null && String(v).trim() ? pdfSafe(String(v).trim()) : '—');
 
-async function generateAccidentDeclarationPdf({ a }) {
+async function generateAccidentDeclarationPdf({ a, logoBuffer }) {
   return renderPdf(doc => {
-    renderLetterhead(doc, "Fiche de déclaration d'accident / incident / exposition", null);
+    renderLetterhead(doc, "Fiche de déclaration d'accident / incident / exposition", logoBuffer || null);
 
     const section = (title) => {
       doc.moveDown(0.5).fontSize(10.5).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(title);
