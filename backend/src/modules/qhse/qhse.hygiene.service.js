@@ -82,4 +82,7 @@ async function closeInspection(user, id) {
   return getInspectionDetail(id);
 }
 
-module.exports = { listInspections, createInspection, getInspectionDetail, updateInspection, saveResults, closeInspection };
+// Suppression en cascade : les résultats (qhse_inspection_results) partent via ON DELETE CASCADE.
+async function deleteInspection(id) { await run('DELETE FROM qhse_inspections WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listInspections, createInspection, getInspectionDetail, updateInspection, saveResults, closeInspection, deleteInspection };

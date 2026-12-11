@@ -29,4 +29,8 @@ router.post('/', requireEdit, async (req, res, next) => {
   try { res.status(201).json(await service.createRelease(req.user, req.body || {})); } catch (e) { next(e); }
 });
 
+router.delete('/:id', requireEdit, async (req, res, next) => {
+  try { res.json(await service.deleteRelease(Number(req.params.id))); } catch (e) { next(e); }
+});
+
 module.exports = router;

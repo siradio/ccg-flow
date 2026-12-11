@@ -1,7 +1,7 @@
 // Module QHSE — Lot 3. Non-conformités / CAPA (diagramme IN-CQ06). Fiche NC + analyse des causes
 // (5M) + actions correctives/préventives + vérification + clôture. Aucune règle inventée : la
 // gravité vient du référentiel, les statuts sont explicites, la clôture est manuelle.
-const { all, one, run } = require('../../db');
+const { all, one, run, withTransaction } = require('../../db');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -115,4 +115,16 @@ async function closeNC(user, id) {
   return getNCDetail(id);
 }
 
-module.exports = { listNC, createNC, getNCDetail, updateNC, saveCauses, saveActions, closeNC };
+// Suppression en cascade : causes et actions (qhse_nc_causes / qhse_nc_actions) partent via ON
+// DELETE CASCADE. Les réclamations client/fournisseur qui référencent cette NC voient simplement
+// leur lien (nc_id) remis à NULL (elles ne sont jamais supprimées avec la NC).
+async function deleteNC(id) {
+  return withTransaction(async (tx) => {
+    await tx.run('UPDATE qhse_complaints SET nc_id = NULL WHERE nc_id = $1', [id]);
+    await tx.run('UPDATE qhse_supplier_complaints SET nc_id = NULL WHERE nc_id = $1', [id]);
+    await tx.run('DELETE FROM qhse_nonconformities WHERE id = $1', [id]);
+    return { ok: true };
+  });
+}
+
+module.exports = { listNC, createNC, getNCDetail, updateNC, saveCauses, saveActions, closeNC, deleteNC };

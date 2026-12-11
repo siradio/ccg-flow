@@ -75,4 +75,7 @@ async function closeAudit(user, id) {
   return getAuditDetail(id);
 }
 
-module.exports = { listAudits, createAudit, getAuditDetail, updateAudit, saveFindings, closeAudit };
+// Suppression en cascade : les constats (qhse_audit_findings) partent via ON DELETE CASCADE.
+async function deleteAudit(id) { await run('DELETE FROM qhse_audits WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listAudits, createAudit, getAuditDetail, updateAudit, saveFindings, closeAudit, deleteAudit };

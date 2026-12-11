@@ -79,8 +79,17 @@ async function getDashboard(filters = {}) {
   const lotsWhere = lotsParts.length ? 'WHERE ' + lotsParts.join(' AND ') : '';
   const analyses = {
     total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_analyses ${fAna.where ? 'WHERE ' + fAna.where : ''}`, fAna.params),
+    // Un LOT physique est identifié par (produit + numéro de lot + date) — règle métier : deux lots
+    // qui partagent un même numéro mais diffèrent par le produit OU la date sont bien distincts
+    // (sinon le compteur « sature » dès qu'un numéro de lot est réutilisé). La date du lot = celle
+    // figurant sur le document (dp, à défaut de), avec repli sur la date d'analyse pour ne jamais
+    // regrouper à tort faute de date. Un échantillon sans numéro de lot reste compté à l'unité.
     lots: await scalar(
-      `SELECT COUNT(DISTINCT COALESCE(NULLIF(s.numero_lot, ''), 'ech:' || s.id::text))::int AS n
+      `SELECT COUNT(DISTINCT (
+           COALESCE(s.product_id::text, '?') || '|' ||
+           COALESCE(NULLIF(s.numero_lot, ''), 'ech:' || s.id::text) || '|' ||
+           COALESCE(s.dp::text, s.de::text, a.date_analyse::text, a.created_at::date::text)
+         ))::int AS n
          FROM qhse_analyses a JOIN qhse_samples s ON s.id = a.sample_id ${lotsWhere}`, lotsParams),
     parStatut: await countBy('qhse_analyses', 'statut', fAna),
     parConformite: await countBy('qhse_analyses', 'conformite', fAna),

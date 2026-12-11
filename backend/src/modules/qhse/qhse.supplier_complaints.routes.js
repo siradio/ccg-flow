@@ -39,4 +39,8 @@ router.post('/:id/close', requireEdit, async (req, res, next) => {
   try { res.json(await service.closeComplaint(req.user, Number(req.params.id))); } catch (e) { next(e); }
 });
 
+router.delete('/:id', requireEdit, async (req, res, next) => {
+  try { res.json(await service.deleteComplaint(Number(req.params.id))); } catch (e) { next(e); }
+});
+
 module.exports = router;

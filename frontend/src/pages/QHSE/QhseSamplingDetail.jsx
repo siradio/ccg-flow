@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import QhseDeleteButton from './QhseDeleteButton';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
@@ -48,6 +49,7 @@ export default function QhseSamplingDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{s.numero} · {s.product_nom || ''}</h1>
+      <div style={{ margin: '-6px 0 10px' }}><QhseDeleteButton sub="qhse.sampling" path={`/qhse/samplings/${id}`} backTo="/qhse/echantillonnage" label="Supprimer le prélèvement" /></div>
       <div className="card" style={{ maxWidth: 680, marginBottom: 14 }}>
         <div className="kv"><b>{t('qhse.samp.date')}</b><span>{s.date_prelevement || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{s.product_nom || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</span></div>

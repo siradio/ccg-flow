@@ -84,4 +84,7 @@ async function closeSampling(user, samplingId) {
   return getSamplingDetail(samplingId);
 }
 
-module.exports = { listSamplings, createSampling, getSamplingDetail, saveItems, closeSampling };
+// Suppression en cascade : les lignes (qhse_sampling_items) partent via ON DELETE CASCADE.
+async function deleteSampling(id) { await run('DELETE FROM qhse_samplings WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listSamplings, createSampling, getSamplingDetail, saveItems, closeSampling, deleteSampling };
