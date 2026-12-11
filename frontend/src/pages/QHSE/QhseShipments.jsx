@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
+const PAGE_SIZE = 20;
 const EMPTY = { date_controle: '', business_unit_id: '', entity_id: '', destination: '', transporteur: '', vehicule: '', product_id: '', numero_lot: '', responsable: '' };
 
 // Contrôle des expéditions (ENR-CQ03) : liste + création. Les points de contrôle se saisissent dans
@@ -19,6 +21,8 @@ export default function QhseShipments() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/shipments').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -85,7 +89,7 @@ export default function QhseShipments() {
             <th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(c => (
+            {paged.map(c => (
               <tr key={c.id}>
                 <td>{c.numero}</td>
                 <td>{c.date_controle || '—'}</td>
@@ -101,6 +105,7 @@ export default function QhseShipments() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

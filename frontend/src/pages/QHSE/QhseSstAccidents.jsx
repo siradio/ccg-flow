@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import client from '../../api/client';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const TYPES = ['accident_arret', 'accident_sans_arret', 'presque_accident', 'situation_dangereuse'];
 const NATURES = ['accident_travail', 'incident_sans_blessure', 'exposition_produit', 'presqu_accident', 'autre'];
 const EMPTY = { date_evenement: '', type_evenement: 'presque_accident', nature_evenement: '', business_unit_id: '', entity_id: '', unite_travail: '', lieu: '', personne_nom: '', personne_matricule: '', description: '', jours_perdus: '' };
@@ -25,7 +27,9 @@ export default function QhseSstAccidents() {
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
   const [flt, setFlt] = useState({ bu: '', type: '', statut: '' });
+  const [page, setPage] = useState(1);
   const setFilter = (k, v) => setFlt(p => ({ ...p, [k]: v }));
+  useEffect(() => { setPage(1); }, [flt]);
 
   const filtered = list.filter(a => {
     if (flt.bu && String(a.business_unit_id) !== String(flt.bu)) return false;
@@ -33,6 +37,7 @@ export default function QhseSstAccidents() {
     if (flt.statut && a.statut !== flt.statut) return false;
     return true;
   });
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/sst/accidents').then(r => setList(r.data)).catch(() => {});
   useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
@@ -115,7 +120,7 @@ export default function QhseSstAccidents() {
             <th>{t('qhse.ssta.jours')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {filtered.map(a => (
+            {paged.map(a => (
               <tr key={a.id}>
                 <td>{a.numero}</td>
                 <td>{dstr(a.date_evenement) || '—'}</td>
@@ -135,6 +140,7 @@ export default function QhseSstAccidents() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

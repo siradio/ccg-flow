@@ -13,7 +13,8 @@ const STATUTS = [
   { v: 'resilie', l: 'Résilié', c: '#b91c1c' },
 ];
 const statutMeta = (v) => STATUTS.find(s => s.v === v) || { l: v || '—', c: 'var(--color-text)' };
-const money = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleString('fr-FR') + ' GNF');
+const fgFmt = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleString('fr-FR') + ' FG');
+const eurFmt = (n) => (n == null || n === '' ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' €');
 const fmtDate = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 
 function Overlay({ title, onClose, children, width = 560 }) {
@@ -30,11 +31,12 @@ function Overlay({ title, onClose, children, width = 560 }) {
   );
 }
 
-function StatCard({ label, value, accent }) {
+function StatCard({ label, value, sub, accent }) {
   return (
     <div className="card" style={{ minWidth: 130, flex: '1 1 150px' }}>
       <div style={{ fontSize: 12, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '.03em' }}>{label}</div>
-      <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: accent || 'var(--color-text)' }}>{value ?? '—'}</div>
+      <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: accent || 'var(--color-text)' }}>{value ?? '—'}</div>
+      {sub && <div style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 2 }}>{sub}</div>}
     </div>
   );
 }
@@ -81,12 +83,23 @@ export default function LicensesList() {
 
   const refreshAll = () => { loadData(); loadRefs(); };
 
+  async function exportReport() {
+    try {
+      const r = await client.get('/dsi/licenses/report.pdf', { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'rapport-licences.pdf'; document.body.appendChild(a); a.click();
+      a.remove(); URL.revokeObjectURL(url);
+    } catch (e) { alert(e.response?.data?.error || 'Export du rapport impossible.'); }
+  }
+
   return (
     <div>
       <DsiSubnav />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <h1 className="page-title" style={{ margin: 0 }}>Gestion des licences</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-secondary" onClick={exportReport}>Exporter le rapport (PDF)</button>
           {canEdit && <button className="btn btn-secondary" onClick={() => setModal('types')}>Types & prix</button>}
           {canEdit && <button className="btn btn-secondary" onClick={() => setModal('alert')}>Alerte d'expiration</button>}
           {canEdit && <button className="btn btn-secondary" onClick={() => setModal('import')}>Importer</button>}
@@ -97,8 +110,8 @@ export default function LicensesList() {
       {stats && (
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '14px 0' }}>
           <StatCard label="Licences actives" value={stats.actives} accent="#15803d" />
-          <StatCard label="Coût annuel" value={money(stats.cout_annuel)} />
-          <StatCard label="Coût mensuel" value={money(stats.cout_mensuel)} />
+          <StatCard label="Coût annuel" value={fgFmt(stats.cout_annuel_gnf)} sub={eurFmt(stats.cout_annuel_eur)} />
+          <StatCard label="Coût mensuel" value={fgFmt(stats.cout_mensuel_gnf)} sub={eurFmt(stats.cout_mensuel_eur)} />
           <StatCard label={`À renouveler (${stats.jours_alerte} j)`} value={stats.a_renouveler} accent={stats.a_renouveler > 0 ? '#b45309' : undefined} />
           <StatCard label="Expirées" value={stats.expirees} accent={stats.expirees > 0 ? '#b91c1c' : undefined} />
           <StatCard label="Non utilisées" value={stats.non_utilisees} accent={stats.non_utilisees > 0 ? '#b45309' : undefined} />
@@ -236,20 +249,28 @@ function LicenseForm({ license, types, entities, onClose, onSaved }) {
 
 function TypesPanel({ types, onClose, onChanged }) {
   const [list, setList] = useState(types);
-  const [nouveau, setNouveau] = useState({ nom: '', editeur: '', prix_unitaire_annuel: '' });
+  const [nouveau, setNouveau] = useState({ nom: '', editeur: '', prix_unitaire_annuel: '', devise: 'GNF' });
   const [err, setErr] = useState('');
+  const [rate, setRate] = useState('');
+  const [rateMsg, setRateMsg] = useState('');
 
+  useEffect(() => { client.get('/dsi/licenses/settings').then(r => setRate(r.data.eur_gnf_rate ?? '')).catch(() => {}); }, []);
   const reload = () => client.get('/dsi/licenses/types').then(r => { setList(r.data || []); onChanged(); }).catch(() => {});
 
+  async function saveRate() {
+    setRateMsg('');
+    try { const r = await client.put('/dsi/licenses/settings', { eur_gnf_rate: rate }); setRate(r.data.eur_gnf_rate ?? ''); setRateMsg('Taux enregistré.'); onChanged(); }
+    catch (e) { setErr(e.response?.data?.error || 'Erreur.'); }
+  }
   async function saveRow(t) {
     setErr('');
-    try { await client.put(`/dsi/licenses/types/${t.id}`, { nom: t.nom, editeur: t.editeur, prix_unitaire_annuel: t.prix_unitaire_annuel, devise: 'GNF', actif: t.actif }); reload(); }
+    try { await client.put(`/dsi/licenses/types/${t.id}`, { nom: t.nom, editeur: t.editeur, prix_unitaire_annuel: t.prix_unitaire_annuel, devise: t.devise || 'GNF', actif: t.actif }); reload(); }
     catch (e) { setErr(e.response?.data?.error || 'Erreur.'); }
   }
   async function addType() {
     setErr('');
     if (!nouveau.nom.trim()) { setErr('Le nom est obligatoire.'); return; }
-    try { await client.post('/dsi/licenses/types', { ...nouveau, devise: 'GNF', actif: true }); setNouveau({ nom: '', editeur: '', prix_unitaire_annuel: '' }); reload(); }
+    try { await client.post('/dsi/licenses/types', { ...nouveau, actif: true }); setNouveau({ nom: '', editeur: '', prix_unitaire_annuel: '', devise: 'GNF' }); reload(); }
     catch (e) { setErr(e.response?.data?.error || 'Erreur.'); }
   }
   async function delType(t) {
@@ -260,17 +281,27 @@ function TypesPanel({ types, onClose, onChanged }) {
   const upd = (id, k, v) => setList(l => l.map(x => x.id === id ? { ...x, [k]: v } : x));
 
   return (
-    <Overlay title="Types de licence & prix (annuel, GNF)" onClose={onClose} width={680}>
+    <Overlay title="Types de licence, prix & devise" onClose={onClose} width={720}>
       {err && <div className="alert alert-danger">{err}</div>}
+      <div className="card" style={{ marginBottom: 12, background: 'var(--color-hover)' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+          <label className="field" style={{ margin: 0 }}><span>Taux de change : 1 € = ? FG</span>
+            <input type="number" value={rate} onChange={e => setRate(e.target.value)} placeholder="ex. 9500" style={{ width: 160 }} /></label>
+          <button className="btn btn-secondary btn-sm" onClick={saveRate}>Enregistrer le taux</button>
+          {rateMsg && <span style={{ color: '#15803d', fontSize: 13 }}>{rateMsg}</span>}
+        </div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Sert à convertir les prix saisis en € pour afficher les coûts en FG (et inversement).</div>
+      </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Nom</th><th>Éditeur</th><th>Prix annuel (GNF)</th><th /></tr></thead>
+          <thead><tr><th>Nom</th><th>Éditeur</th><th>Prix annuel</th><th>Devise</th><th /></tr></thead>
           <tbody>
             {list.map(t => (
               <tr key={t.id}>
                 <td><input value={t.nom || ''} onChange={e => upd(t.id, 'nom', e.target.value)} style={{ width: '100%' }} /></td>
                 <td><input value={t.editeur || ''} onChange={e => upd(t.id, 'editeur', e.target.value)} style={{ width: 110 }} /></td>
-                <td><input type="number" value={t.prix_unitaire_annuel ?? ''} onChange={e => upd(t.id, 'prix_unitaire_annuel', e.target.value)} style={{ width: 130 }} /></td>
+                <td><input type="number" value={t.prix_unitaire_annuel ?? ''} onChange={e => upd(t.id, 'prix_unitaire_annuel', e.target.value)} style={{ width: 120 }} /></td>
+                <td><select value={t.devise || 'GNF'} onChange={e => upd(t.id, 'devise', e.target.value)}><option value="GNF">FG</option><option value="EUR">€</option></select></td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   <button className="btn btn-primary btn-sm" onClick={() => saveRow(t)}>OK</button>{' '}
                   <button className="btn btn-secondary btn-sm" onClick={() => delType(t)} style={{ color: '#b91c1c' }}>×</button>
@@ -282,7 +313,8 @@ function TypesPanel({ types, onClose, onChanged }) {
             <tr>
               <td><input value={nouveau.nom} onChange={e => setNouveau(n => ({ ...n, nom: e.target.value }))} placeholder="Nouveau type…" style={{ width: '100%' }} /></td>
               <td><input value={nouveau.editeur} onChange={e => setNouveau(n => ({ ...n, editeur: e.target.value }))} style={{ width: 110 }} /></td>
-              <td><input type="number" value={nouveau.prix_unitaire_annuel} onChange={e => setNouveau(n => ({ ...n, prix_unitaire_annuel: e.target.value }))} style={{ width: 130 }} /></td>
+              <td><input type="number" value={nouveau.prix_unitaire_annuel} onChange={e => setNouveau(n => ({ ...n, prix_unitaire_annuel: e.target.value }))} style={{ width: 120 }} /></td>
+              <td><select value={nouveau.devise} onChange={e => setNouveau(n => ({ ...n, devise: e.target.value }))}><option value="GNF">FG</option><option value="EUR">€</option></select></td>
               <td><button className="btn btn-primary btn-sm" onClick={addType}>Ajouter</button></td>
             </tr>
           </tfoot>

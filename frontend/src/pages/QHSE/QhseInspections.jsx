@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const EMPTY = { date_inspection: '', inspection_type_id: '', zone: '', business_unit_id: '', entity_id: '', responsable: '' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 
@@ -19,6 +21,8 @@ export default function QhseInspections() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/inspections').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -70,7 +74,7 @@ export default function QhseInspections() {
             <th>{t('qhse.ana.conformite')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(i => (
+            {paged.map(i => (
               <tr key={i.id}>
                 <td>{dstr(i.date_inspection) || '—'}</td>
                 <td>{i.type_libelle || '—'}</td>
@@ -86,6 +90,7 @@ export default function QhseInspections() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

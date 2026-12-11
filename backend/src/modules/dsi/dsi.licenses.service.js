@@ -1,6 +1,17 @@
 // Module DSI — Gestion des licences : logique métier (liste filtrée, KPI/coûts, CRUD, import).
 const { all, one, run } = require('../../db');
 const { httpError } = require('../../utils/httpError');
+const settings = require('../settings/settings.service');
+
+// Taux de change € → FG (GNF), configurable (app_settings). null si non défini.
+async function getFxRate() {
+  const v = Number(await settings.getValue('dsi_licence_eur_gnf_rate', ''));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+async function setFxRate(rate) {
+  await settings.setValue('dsi_licence_eur_gnf_rate', String(Number(rate) || 0));
+  return getFxRate();
+}
 
 const BASE_SELECT = `
   SELECT l.id, l.display_name, l.upn, l.prenom, l.nom, l.license_type_id,
@@ -66,35 +77,67 @@ async function getStats(filters = {}) {
     SELECT COUNT(*)::int AS n FROM dsi_licenses
      WHERE statut = 'actif' AND date_expiration IS NOT NULL
        AND date_expiration >= CURRENT_DATE AND date_expiration <= CURRENT_DATE + ($1::int)`, [jours]);
+  // Coût : chaque type est libellé dans SA devise (GNF ou EUR). On somme séparément par devise, puis
+  // on exprime le total dans LES DEUX devises à l'aide du taux € → FG (si défini).
+  const rate = await getFxRate();
   const cout = await one(`
-    SELECT COALESCE(SUM(t.prix_unitaire_annuel), 0)::numeric AS cout_annuel
+    SELECT COALESCE(SUM(t.prix_unitaire_annuel) FILTER (WHERE COALESCE(t.devise,'GNF') <> 'EUR'), 0)::numeric AS gnf,
+           COALESCE(SUM(t.prix_unitaire_annuel) FILTER (WHERE t.devise = 'EUR'), 0)::numeric AS eur
       FROM dsi_licenses l JOIN dsi_license_types t ON t.id = l.license_type_id
      WHERE l.statut = 'actif'`);
+  const gnfNative = Number(cout.gnf) || 0;
+  const eurNative = Number(cout.eur) || 0;
+  const coutAnnuelGnf = gnfNative + (rate ? eurNative * rate : 0);
+  const coutAnnuelEur = eurNative + (rate ? gnfNative / rate : 0);
+  // Ventilations exprimées en équivalent FG (EUR converti via le taux ; 0 si taux absent).
+  const conv = `(t.prix_unitaire_annuel * CASE WHEN t.devise = 'EUR' THEN ${rate ? rate : 0} ELSE 1 END)`;
   const parEntite = await all(`
     SELECT COALESCE(e.code, '—') AS entity_code,
            COUNT(*) FILTER (WHERE l.statut = 'actif')::int AS actives,
-           COALESCE(SUM(t.prix_unitaire_annuel) FILTER (WHERE l.statut = 'actif'), 0)::numeric AS cout_annuel
+           COALESCE(SUM(${conv}) FILTER (WHERE l.statut = 'actif'), 0)::numeric AS cout_annuel_gnf
       FROM dsi_licenses l
       LEFT JOIN entities e ON e.id = l.entity_id
       LEFT JOIN dsi_license_types t ON t.id = l.license_type_id
      GROUP BY e.code ORDER BY actives DESC`);
   const parType = await all(`
-    SELECT COALESCE(t.nom, 'Sans licence') AS type_nom, t.prix_unitaire_annuel,
+    SELECT COALESCE(t.nom, 'Sans licence') AS type_nom, t.prix_unitaire_annuel, t.devise,
            COUNT(*)::int AS total,
            COUNT(*) FILTER (WHERE l.statut = 'actif')::int AS actives
       FROM dsi_licenses l
       LEFT JOIN dsi_license_types t ON t.id = l.license_type_id
-     GROUP BY t.nom, t.prix_unitaire_annuel ORDER BY total DESC`);
-  const coutAnnuel = Number(cout.cout_annuel) || 0;
+     GROUP BY t.nom, t.prix_unitaire_annuel, t.devise ORDER BY total DESC`);
   return {
     ...s,
     a_renouveler: aRenouveler.n,
     jours_alerte: jours,
-    cout_annuel: coutAnnuel,
-    cout_mensuel: Math.round(coutAnnuel / 12),
+    eur_gnf_rate: rate,
+    cout_annuel_gnf: Math.round(coutAnnuelGnf),
+    cout_mensuel_gnf: Math.round(coutAnnuelGnf / 12),
+    cout_annuel_eur: Math.round(coutAnnuelEur * 100) / 100,
+    cout_mensuel_eur: Math.round((coutAnnuelEur / 12) * 100) / 100,
     par_entite: parEntite,
     par_type: parType,
   };
+}
+
+// Données du rapport PDF : KPI + expirations par mois (actives) + prochaines expirations.
+async function getReportData() {
+  const stats = await getStats({});
+  const expByMonth = await all(`
+    SELECT to_char(date_expiration, 'MM/YYYY') AS label, to_char(date_expiration, 'YYYY-MM') AS ym,
+           COUNT(*)::int AS count
+      FROM dsi_licenses
+     WHERE statut = 'actif' AND date_expiration IS NOT NULL
+     GROUP BY 1, 2 ORDER BY ym`);
+  const upcoming = await all(`
+    SELECT l.display_name, l.upn, l.date_expiration, t.nom AS type_nom, e.code AS entity_code,
+           (l.date_expiration - CURRENT_DATE)::int AS jours_restants
+      FROM dsi_licenses l
+      LEFT JOIN dsi_license_types t ON t.id = l.license_type_id
+      LEFT JOIN entities e ON e.id = l.entity_id
+     WHERE l.statut = 'actif' AND l.date_expiration IS NOT NULL
+     ORDER BY l.date_expiration ASC LIMIT 40`);
+  return { stats, expByMonth, upcoming };
 }
 
 const EDITABLE = ['display_name', 'upn', 'prenom', 'nom', 'license_type_id', 'date_expiration', 'statut', 'entity_id', 'observations'];
@@ -197,6 +240,7 @@ async function importRows(rows, userId) {
 }
 
 module.exports = {
-  listLicenses, getLicense, getStats,
+  listLicenses, getLicense, getStats, getReportData,
   createLicense, updateLicense, deleteLicense, importRows, entityIdFromUpn,
+  getFxRate, setFxRate,
 };

@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
+const PAGE_SIZE = 20;
 const EMPTY = { product_id: '', business_unit_id: '', entity_id: '', numero_lot: '', nature: '', dp: '', de: '', motif: '' };
 const EMPTY_FILTERS = { bu: '', format: '', nature: '', verdict: '', from: '', to: '' };
 
@@ -29,7 +31,9 @@ export default function QhseAnalyses() {
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
   const [flt, setFlt] = useState(EMPTY_FILTERS);
+  const [page, setPage] = useState(1);
   const setFilter = (k, v) => setFlt(p => ({ ...p, [k]: v }));
+  useEffect(() => { setPage(1); }, [flt]);
 
   // Valeurs distinctes présentes dans les échantillons, pour les listes déroulantes de filtre.
   const formatOptions = [...new Set(samples.map(s => s.format_libelle).filter(Boolean))].sort();
@@ -45,6 +49,7 @@ export default function QhseAnalyses() {
     if (flt.to && (!da || da > flt.to)) return false;
     return true;
   });
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   async function remove(s) {
     if (!window.confirm(t('qhse.ana.deleteConfirm'))) return;
@@ -165,7 +170,7 @@ export default function QhseAnalyses() {
         <table>
           <thead><tr><th>N°</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.dateAnalyse')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.analyses')}</th><th></th></tr></thead>
           <tbody>
-            {filtered.map(s => (
+            {paged.map(s => (
               <tr key={s.id}>
                 <td>{s.numero}</td>
                 <td>{s.product_nom || s.nature || '—'}{s.format_libelle ? ` · ${s.format_libelle}` : ''}</td>
@@ -185,6 +190,7 @@ export default function QhseAnalyses() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

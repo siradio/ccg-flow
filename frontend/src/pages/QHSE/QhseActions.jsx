@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import client from '../../api/client';
 import Modal from '../../components/Modal.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const ORIGINES = ['audit', 'reclamation', 'accident', 'inspection', 'non_conformite', 'revue_direction', 'reglementaire', 'autre'];
 const DOMAINES = ['qualite', 'hygiene', 'securite', 'environnement', 'transverse'];
 const TYPES = ['corrective', 'preventive', 'amelioration'];
@@ -36,6 +38,8 @@ export default function QhseActions() {
   const [editing, setEditing] = useState(null);
   const [fStatut, setFStatut] = useState('');
   const [fOrigine, setFOrigine] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [fStatut, fOrigine]);
 
   const load = () => {
     client.get('/qhse/actions').then(r => setList(r.data)).catch(() => {});
@@ -49,6 +53,7 @@ export default function QhseActions() {
   }
 
   const filtered = list.filter(a => (!fStatut || a.statut === fStatut) && (!fOrigine || a.origine === fOrigine));
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <div>
@@ -84,7 +89,7 @@ export default function QhseActions() {
             <th>{t('qhse.nc.responsable')}</th><th>{t('qhse.nc.echeance')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {filtered.map(a => (
+            {paged.map(a => (
               <tr key={a.id}>
                 <td>{a.numero}</td>
                 <td>{t('qhse.actorig.' + a.origine)}{a.reference_origine ? <span className="muted"> · {a.reference_origine}</span> : ''}</td>
@@ -104,6 +109,7 @@ export default function QhseActions() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} />
 
       {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import client from '../../api/client';
 import Modal from '../../components/Modal.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
@@ -9,6 +10,7 @@ import { useI18n } from '../../i18n/I18nContext';
 const TYPES = ['politique', 'manuel', 'procedure', 'instruction', 'formulaire', 'enregistrement', 'plan', 'autre'];
 const DOMAINES = ['qualite', 'hygiene', 'securite', 'environnement', 'transverse'];
 const STATUTS = ['brouillon', 'en_vigueur', 'obsolete'];
+const PAGE_SIZE = 20;
 const EMPTY = {
   reference: '', titre: '', type_document: 'procedure', domaine: 'qualite', business_unit_id: '', entity_id: '',
   version: '1', statut: 'brouillon', date_application: '', date_revision: '', redacteur: '',
@@ -34,9 +36,11 @@ export default function QhseDocuments() {
   const [editing, setEditing] = useState(null);
   const [q, setQ] = useState('');
   const [fStatut, setFStatut] = useState('');
+  const [page, setPage] = useState(1);
 
   const load = () => client.get('/qhse/documents').then(r => setList(r.data)).catch(() => {});
   useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
+  useEffect(() => { setPage(1); }, [q, fStatut]);
 
   async function remove(id) {
     if (!(await confirm(t('qhse.doc.deleteConfirm'), { danger: true }))) return;
@@ -52,6 +56,7 @@ export default function QhseDocuments() {
   const filtered = list.filter(d =>
     (!fStatut || d.statut === fStatut) &&
     (!ql || [d.titre, d.reference, d.redacteur].some(x => (x || '').toLowerCase().includes(ql))));
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const nbAReviser = list.filter(d => d.a_reviser).length;
 
   return (
@@ -77,7 +82,7 @@ export default function QhseDocuments() {
             <th>{t('qhse.doc.version')}</th><th>{t('qhse.doc.dateRevision')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {filtered.map(d => (
+            {paged.map(d => (
               <tr key={d.id}>
                 <td>{d.reference || '—'}</td>
                 <td>{d.titre}{d.bu_nom ? <span className="muted"> · {d.bu_nom}</span> : ''}</td>
@@ -96,6 +101,7 @@ export default function QhseDocuments() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} />
 
       {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>

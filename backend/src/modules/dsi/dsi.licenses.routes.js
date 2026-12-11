@@ -6,6 +6,7 @@ const { requireSubModule, requireSubModuleWrite } = require('../../middleware/pe
 const { simpleCrudRouter } = require('../referentials/crud.factory');
 const service = require('./dsi.licenses.service');
 const alerts = require('./dsi-licence-alerts');
+const { generateLicenseReportPdf } = require('./dsi.licenses.report');
 
 const router = express.Router();
 const SUB = 'dsi.licences';
@@ -39,6 +40,24 @@ router.post('/alert-config/send-now', requireEdit, async (req, res, next) => {
 
 router.get('/stats', async (req, res, next) => {
   try { res.json(await service.getStats(req.query)); } catch (e) { next(e); }
+});
+
+// Taux de change € → FG (configurable).
+router.get('/settings', async (req, res, next) => {
+  try { res.json({ eur_gnf_rate: await service.getFxRate() }); } catch (e) { next(e); }
+});
+router.put('/settings', requireEdit, async (req, res, next) => {
+  try { res.json({ eur_gnf_rate: await service.setFxRate(req.body && req.body.eur_gnf_rate) }); } catch (e) { next(e); }
+});
+
+// Rapport PDF (KPI + graphiques + prochaines expirations).
+router.get('/report.pdf', async (req, res, next) => {
+  try {
+    const pdf = await generateLicenseReportPdf(await service.getReportData());
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="rapport-licences.pdf"');
+    res.send(pdf);
+  } catch (e) { next(e); }
 });
 
 router.post('/import', requireEdit, async (req, res, next) => {
