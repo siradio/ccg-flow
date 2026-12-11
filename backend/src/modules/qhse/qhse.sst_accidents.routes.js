@@ -34,6 +34,10 @@ router.put('/:id/actions', requireCreate, async (req, res, next) => {
 router.post('/:id/close', requireEdit, async (req, res, next) => {
   try { res.json(await service.closeAccident(req.user, Number(req.params.id))); } catch (e) { next(e); }
 });
+// Génère le rapport (PDF CQ-ER 001) et l'envoie par e-mail aux responsables renseignés sur la fiche.
+router.post('/:id/report', requireCreate, async (req, res, next) => {
+  try { res.json(await service.sendAccidentReport(req.user, Number(req.params.id))); } catch (e) { next(e); }
+});
 
 // Fiche de déclaration pré-remplie (PDF, format officiel CQ-ER 001) à transmettre / imprimer.
 router.get('/:id/pdf', requireRead, async (req, res, next) => {

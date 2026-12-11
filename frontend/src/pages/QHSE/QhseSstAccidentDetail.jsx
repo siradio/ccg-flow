@@ -52,11 +52,11 @@ export default function QhseSstAccidentDetail() {
       repos_guerison: bstr(d.repos_guerison), jours_perdus: d.jours_perdus ?? '',
       // 6. Causes
       cause_directe: d.cause_directe || '', cause_racine: d.cause_racine || '', enquete: d.enquete || '', causes: d.causes || '',
-      // 7. Validation
-      declarant_nom: d.declarant_nom || '', declarant_date: dstr(d.declarant_date),
-      chef_service_nom: d.chef_service_nom || '', chef_service_date: dstr(d.chef_service_date),
-      responsable_hse_nom: d.responsable_hse_nom || '', responsable_hse_date: dstr(d.responsable_hse_date),
-      direction_rh_nom: d.direction_rh_nom || '', direction_rh_date: dstr(d.direction_rh_date),
+      // 7. Validation (nom + date + e-mail pour l'envoi du rapport)
+      declarant_nom: d.declarant_nom || '', declarant_date: dstr(d.declarant_date), declarant_email: d.declarant_email || '',
+      chef_service_nom: d.chef_service_nom || '', chef_service_date: dstr(d.chef_service_date), chef_service_email: d.chef_service_email || '',
+      responsable_hse_nom: d.responsable_hse_nom || '', responsable_hse_date: dstr(d.responsable_hse_date), responsable_hse_email: d.responsable_hse_email || '',
+      direction_rh_nom: d.direction_rh_nom || '', direction_rh_date: dstr(d.direction_rh_date), direction_rh_email: d.direction_rh_email || '',
     });
     setActions((d.actions || []).map(x => ({ ...x, echeance: dstr(x.echeance), date_realisation: dstr(x.date_realisation) })));
   };
@@ -73,6 +73,20 @@ export default function QhseSstAccidentDetail() {
   const fail = e => { setErr(e.response?.data?.error || t('rh.saveError')); setMsg(''); };
 
   const saveHeader = () => client.put(`/qhse/sst/accidents/${id}`, hdr).then(r => { apply(r.data); flash(t('qhse.ana.saved')); }).catch(fail);
+
+  // Envoi du rapport (PDF CQ-ER 001) par e-mail aux responsables renseignés. On enregistre d'abord la
+  // fiche pour garantir que les e-mails saisis sont bien persistés côté serveur avant l'envoi.
+  async function sendReport() {
+    const emails = [hdr.declarant_email, hdr.chef_service_email, hdr.responsable_hse_email, hdr.direction_rh_email].map(e => (e || '').trim()).filter(Boolean);
+    if (!emails.length) { setErr(t('qhse.ssta.reportNoEmail')); setMsg(''); return; }
+    if (!window.confirm(t('qhse.ssta.reportConfirm'))) return;
+    try {
+      if (!locked) await client.put(`/qhse/sst/accidents/${id}`, hdr);
+      const r = await client.post(`/qhse/sst/accidents/${id}/report`);
+      apply((await client.get(`/qhse/sst/accidents/${id}`)).data);
+      flash(`${t('qhse.ssta.reportSent')} ${(r.data.recipients || []).join(', ')}`);
+    } catch (e) { fail(e); }
+  }
   const saveActions = () => client.put(`/qhse/sst/accidents/${id}/actions`, { actions }).then(r => { apply(r.data); flash(t('qhse.ana.saved')); }).catch(fail);
   const close = () => client.post(`/qhse/sst/accidents/${id}/close`).then(r => { apply(r.data); flash(t('qhse.ssta.closed')); }).catch(fail);
 
@@ -101,6 +115,8 @@ export default function QhseSstAccidentDetail() {
       <div style={{ marginBottom: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="muted">{t('qhse.sstastatut.' + a.statut)}</span>{a.entite_code ? <span className="muted">· {a.entite_code}</span> : null}
         <button className="btn btn-secondary btn-sm" onClick={() => openAuthenticatedFile(`/qhse/sst/accidents/${id}/pdf`)}>{t('qhse.ssta.pdf')}</button>
+        <button className="btn btn-primary btn-sm" onClick={sendReport}>{t('qhse.ssta.sendReport')}</button>
+        {a.rapport_envoye_at && <span className="muted" style={{ fontSize: 12 }}>{t('qhse.ssta.reportLast')} {dstr(a.rapport_envoye_at)}</span>}
       </div>
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t('qhse.ssta.confidHint')}</p>
       {err && <div className="alert alert-danger" style={{ maxWidth: 820 }}>{err}</div>}
@@ -184,10 +200,11 @@ export default function QhseSstAccidentDetail() {
 
       <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>{t('qhse.ssta.sec7')}</h3>
-        <div style={row}>{field('declarant_nom', t('qhse.ssta.declarant'), { flex: '2 1 240px' })}{field('declarant_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 150px' })}</div>
-        <div style={row}>{field('chef_service_nom', t('qhse.ssta.chefService'), { flex: '2 1 240px' })}{field('chef_service_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 150px' })}</div>
-        <div style={row}>{field('responsable_hse_nom', t('qhse.ssta.respHse'), { flex: '2 1 240px' })}{field('responsable_hse_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 150px' })}</div>
-        <div style={row}>{field('direction_rh_nom', t('qhse.ssta.directionRh'), { flex: '2 1 240px' })}{field('direction_rh_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 150px' })}</div>
+        <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>{t('qhse.ssta.emailHint')}</p>
+        <div style={row}>{field('declarant_nom', t('qhse.ssta.declarant'), { flex: '2 1 220px' })}{field('declarant_email', t('qhse.ssta.email'), { type: 'email', flex: '2 1 220px' })}{field('declarant_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 140px' })}</div>
+        <div style={row}>{field('chef_service_nom', t('qhse.ssta.chefService'), { flex: '2 1 220px' })}{field('chef_service_email', t('qhse.ssta.email'), { type: 'email', flex: '2 1 220px' })}{field('chef_service_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 140px' })}</div>
+        <div style={row}>{field('responsable_hse_nom', t('qhse.ssta.respHse'), { flex: '2 1 220px' })}{field('responsable_hse_email', t('qhse.ssta.email'), { type: 'email', flex: '2 1 220px' })}{field('responsable_hse_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 140px' })}</div>
+        <div style={row}>{field('direction_rh_nom', t('qhse.ssta.directionRh'), { flex: '2 1 220px' })}{field('direction_rh_email', t('qhse.ssta.email'), { type: 'email', flex: '2 1 220px' })}{field('direction_rh_date', t('qhse.nc.date'), { type: 'date', flex: '1 1 140px' })}</div>
         {!locked && <div style={{ marginTop: 8 }}><button className="btn btn-primary" onClick={saveHeader}>{t('qhse.ana.save')}</button></div>}
       </div>
 

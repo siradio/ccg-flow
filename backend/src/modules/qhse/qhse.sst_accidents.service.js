@@ -1,8 +1,12 @@
 // Module QHSE — Volet SST (SST-03). Accidents / incidents / presque-accidents : fiche + enquête +
 // actions + clôture (verrou). Pas de données médicales individuelles.
 const { all, one, run } = require('../../db');
+const { sendMail, renderMailTemplate } = require('../../utils/mailer');
+const branding = require('../referentials/entity-branding.service');
+const { generateAccidentDeclarationPdf } = require('./qhse.pdf');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
+const isEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim());
 const STATUTS = ['declare', 'enquete', 'cloture'];
 // Coercition d'un booléen de formulaire (case à cocher / select Oui/Non) : '' ou null → NULL (non
 // renseigné), sinon true/false. Évite le 22P02 sur colonne boolean.
@@ -18,6 +22,7 @@ const TEXT_FIELDS = [
   'mesures_immediates', 'premiers_soins_par', 'transfert_lieu',
   'cause_directe', 'cause_racine',
   'declarant_nom', 'chef_service_nom', 'responsable_hse_nom', 'direction_rh_nom',
+  'declarant_email', 'chef_service_email', 'responsable_hse_email', 'direction_rh_email',
 ];
 const DATE_FIELDS = ['date_evenement', 'date_emission', 'declarant_date', 'chef_service_date', 'responsable_hse_date', 'direction_rh_date'];
 const BOOL_FIELDS = ['blessure', 'exposition_chimique', 'dommage_materiel', 'transfert_medical', 'repos_guerison'];
@@ -174,4 +179,60 @@ async function indicators(annee, filters = {}) {
   return { annee: y, heures, nbAccidentsArret, joursPerdus, tf, tg };
 }
 
-module.exports = { listAccidents, createAccident, getAccidentDetail, updateAccident, saveActions, closeAccident, listHours, saveHours, indicators };
+// Libellés lisibles pour l'e-mail (sans dépendre de l'i18n front).
+const TYPE_LBL = { accident_arret: 'Accident avec arrêt', accident_sans_arret: 'Accident sans arrêt', presque_accident: 'Presque-accident', situation_dangereuse: 'Situation dangereuse' };
+const NATURE_LBL = { accident_travail: 'Accident du travail', incident_sans_blessure: 'Incident sans blessure', exposition_produit: 'Exposition à un produit', presqu_accident: 'Presqu\'accident', autre: 'Autre' };
+const dfr = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
+
+// Génère le rapport (PDF CQ-ER 001) et l'envoie par e-mail aux responsables renseignés sur la fiche
+// (déclarant, chef de service, responsable HSE, direction RH). Au moins un e-mail valide est requis.
+async function sendAccidentReport(user, id) {
+  const a = await getAccidentDetail(id);
+  if (!a) throw httpError(404, 'Événement introuvable.');
+  const named = [
+    { nom: a.declarant_nom, email: a.declarant_email, role: 'Déclarant' },
+    { nom: a.chef_service_nom, email: a.chef_service_email, role: 'Chef de service' },
+    { nom: a.responsable_hse_nom, email: a.responsable_hse_email, role: 'Responsable HSE' },
+    { nom: a.direction_rh_nom, email: a.direction_rh_email, role: 'Direction RH' },
+  ].filter(r => isEmail(r.email));
+  const to = [...new Set(named.map(r => r.email.trim()))];
+  if (!to.length) throw httpError(400, "Aucun e-mail de responsable valide n'est renseigné sur la fiche (section Validation / signatures).");
+
+  let logoBuffer = null;
+  if (a.entity_id) { try { logoBuffer = (await branding.getEntityImages(a.entity_id)).logo || null; } catch { /* logo CCG par défaut */ } }
+  const pdf = await generateAccidentDeclarationPdf({ a, logoBuffer });
+
+  const row = (k, v) => `<tr><td style="padding:3px 10px 3px 0;color:#6b7280;">${k}</td><td style="padding:3px 0;"><strong>${v || '—'}</strong></td></tr>`;
+  const bodyHtml = `
+    <p>Bonjour,</p>
+    <p>Veuillez trouver ci-joint la fiche de déclaration d'accident / incident / exposition <strong>${a.numero || ''}</strong>, pour information et suite à donner.</p>
+    <table style="border-collapse:collapse;margin:8px 0;">
+      ${row('N° de fiche', a.numero)}
+      ${row('Date de l\'événement', dfr(a.date_evenement))}
+      ${row('Classification', TYPE_LBL[a.type_evenement] || a.type_evenement)}
+      ${row('Nature', NATURE_LBL[a.nature_evenement] || a.nature_evenement)}
+      ${row('Personne concernée', a.personne_nom)}
+      ${row('Entité / BU', [a.entite_code, a.bu_nom].filter(Boolean).join(' · '))}
+      ${row('Unité de travail', a.unite_travail)}
+      ${row('Lieu', a.lieu)}
+      ${row('Jours perdus', a.jours_perdus ?? '—')}
+    </table>
+    <p style="color:#6b7280;">Circonstances :</p>
+    <p>${(a.description || '—').replace(/\n/g, '<br>')}</p>
+    <p>La fiche complète (format officiel CQ-ER 001) est en pièce jointe.</p>
+    <p>Cordialement,<br>Service QHSE — Groupe CCG</p>`;
+  const html = renderMailTemplate({ title: `Déclaration d'accident ${a.numero || ''}`.trim(), bodyHtml });
+
+  await sendMail({
+    to: to.join(', '),
+    subject: `Déclaration d'accident ${a.numero || ''} — Groupe CCG`.trim(),
+    html,
+    text: `Fiche de déclaration d'accident ${a.numero || ''}. Détail en pièce jointe.`,
+    attachments: [{ filename: `fiche-declaration-${a.numero || id}.pdf`, content: pdf, contentType: 'application/pdf' }],
+  });
+
+  await run('UPDATE qhse_sst_accidents SET rapport_envoye_at = now(), rapport_destinataires = $1 WHERE id = $2', [to.join(', '), id]);
+  return { sent: true, recipients: to };
+}
+
+module.exports = { listAccidents, createAccident, getAccidentDetail, updateAccident, saveActions, closeAccident, listHours, saveHours, indicators, sendAccidentReport };
