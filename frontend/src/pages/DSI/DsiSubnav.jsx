@@ -15,6 +15,7 @@ const STAFF_TABS = [
   { to: '/dsi/projets', sub: 'dsi.projets', key: 'dsi.nav.projets' },
   { to: '/dsi/risques', sub: 'dsi.risques', key: 'dsi.nav.risques' },
   { to: '/dsi/rapports', sub: 'dsi.rapports', key: 'dsi.nav.rapports' },
+  { to: '/dsi/licences', sub: 'dsi.licences', key: 'dsi.nav.licences' },
   { to: '/dsi/referentiels', sub: 'dsi.referentiels', key: 'dsi.nav.referentiels' },
 ];
 const SELF_TABS = [

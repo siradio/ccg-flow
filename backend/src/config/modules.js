@@ -103,6 +103,7 @@ const MODULES = [
       { key: 'dsi.risques', label: 'Risques IT' },
       { key: 'dsi.rapports', label: 'Rapports DSI' },
       { key: 'dsi.referentiels', label: 'Référentiels DSI' },
+      { key: 'dsi.licences', label: 'Gestion des licences' },
     ],
   },
   // Module QHSE — Qualité, Hygiène, Sécurité, Environnement + laboratoire (LIMS). Démarre par le
