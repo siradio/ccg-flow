@@ -159,4 +159,7 @@ async function sendToSupplier(user, id, extra = {}) {
   return getComplaintDetail(id);
 }
 
-module.exports = { listComplaints, createComplaint, getComplaintDetail, updateComplaint, saveActions, closeComplaint, sendToSupplier };
+// Suppression en cascade : les actions (qhse_supplier_complaint_actions) partent via ON DELETE CASCADE.
+async function deleteComplaint(id) { await run('DELETE FROM qhse_supplier_complaints WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listComplaints, createComplaint, getComplaintDetail, updateComplaint, saveActions, closeComplaint, sendToSupplier, deleteComplaint };

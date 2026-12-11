@@ -81,4 +81,7 @@ async function closeControl(user, controlId) {
   return getControlDetail(controlId);
 }
 
-module.exports = { listControls, createControl, getControlDetail, saveChecks, closeControl };
+// Suppression en cascade : les contrôles-lignes (qhse_shipment_checks) partent via ON DELETE CASCADE.
+async function deleteControl(id) { await run('DELETE FROM qhse_shipment_controls WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listControls, createControl, getControlDetail, saveChecks, closeControl, deleteControl };

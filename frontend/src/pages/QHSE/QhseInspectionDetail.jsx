@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import QhseDeleteButton from './QhseDeleteButton';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
@@ -47,6 +48,7 @@ export default function QhseInspectionDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{i.type_libelle} · {dstr(i.date_inspection)}</h1>
+      <div style={{ margin: '-6px 0 10px' }}><QhseDeleteButton sub="qhse.hygiene" path={`/qhse/inspections/${id}`} backTo="/qhse/inspections" label="Supprimer l'inspection" /></div>
       <div style={{ marginBottom: 12 }}>
         <span className="muted">{t('qhse.inspstatut.' + i.statut)}</span>
         {i.conformite && <span className="muted"> · {t('qhse.ana.conformite')} : {t('qhse.conf.' + i.conformite)}</span>}

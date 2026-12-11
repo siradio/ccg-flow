@@ -1,7 +1,7 @@
 // Module QHSE — Lot 3. Libération des lots. Décision Qualité tracée (historique) et appliquée
 // transactionnellement sur stock_lots.statut_qualite. Jamais automatique : chaque décision est
 // explicite et horodatée. Transverse BU (la Qualité statue sur tous les lots).
-const { all, one, withTransaction } = require('../../db');
+const { all, one, run, withTransaction } = require('../../db');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -91,4 +91,8 @@ async function createRelease(user, b) {
   });
 }
 
-module.exports = { listLots, getLotDetail, listReleases, createRelease, DECISION_STATUT };
+// Suppression d'un enregistrement de libération (qhse_lot_releases). N'altère pas le statut déjà
+// appliqué au lot de stock : supprime seulement la trace de décision.
+async function deleteRelease(id) { await run('DELETE FROM qhse_lot_releases WHERE id = $1', [id]); return { ok: true }; }
+
+module.exports = { listLots, getLotDetail, listReleases, createRelease, deleteRelease, DECISION_STATUT };

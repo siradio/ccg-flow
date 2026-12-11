@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import QhseDeleteButton from './QhseDeleteButton';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
 import QhseSupplierSubnav from './QhseSupplierSubnav';
@@ -75,6 +76,7 @@ export default function QhseSupplierComplaintDetail() {
       <QhseSubnav />
       <QhseSupplierSubnav />
       <h1 className="page-title">{c.numero} · {c.supplier_nom || ''}</h1>
+      <div style={{ margin: '-6px 0 10px' }}><QhseDeleteButton sub="qhse.supplier_complaints" path={`/qhse/supplier-complaints/${id}`} backTo="/qhse/fournisseurs/reclamations" label="Supprimer la réclamation" /></div>
       <div style={{ marginBottom: 12 }}>
         <span className="muted">{t('qhse.cmpstatut.' + c.statut)}</span>
         {c.entite_code ? <span className="muted"> · {c.entite_code}</span> : null}

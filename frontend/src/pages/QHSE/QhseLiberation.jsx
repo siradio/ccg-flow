@@ -62,6 +62,12 @@ export default function QhseLiberation() {
     } catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
   }
 
+  async function removeRelease(r) {
+    if (!window.confirm(`Supprimer cette décision de libération${r.numero_lot ? ' (lot ' + r.numero_lot + ')' : ''} ? Le statut déjà appliqué au lot n'est pas modifié.`)) return;
+    try { await client.delete(`/qhse/liberation/${r.id}`); loadRecent(); }
+    catch (e) { setErr(e.response?.data?.error || t('rh.saveError')); }
+  }
+
   return (
     <div>
       <QhseSubnav />
@@ -134,7 +140,7 @@ export default function QhseLiberation() {
       <h3>{t('qhse.lib.recent')}</h3>
       <div className="table-wrap">
         <table><thead><tr>
-          <th>{t('qhse.nc.date')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.lib.decision')}</th><th>{t('qhse.lib.decideur')}</th>
+          <th>{t('qhse.nc.date')}</th><th>{t('qhse.ana.lot')}</th><th>{t('qhse.ana.product')}</th><th>{t('qhse.lib.decision')}</th><th>{t('qhse.lib.decideur')}</th>{canDecide && <th />}
         </tr></thead><tbody>
           {recent.map(r => (
             <tr key={r.id}>
@@ -142,9 +148,10 @@ export default function QhseLiberation() {
               <td>{r.numero_lot || '—'}{r.hors_stock ? <span title={t('qhse.lib.horsStockHint')} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: '1px 6px', borderRadius: 6, background: 'var(--status-amber-bg,#fef3c7)', color: 'var(--status-amber-fg,#b45309)' }}>{t('qhse.lib.horsStock')}</span> : null}</td><td>{r.product_nom || '—'}</td>
               <td><StatutBadge value={r.decision} t={t} />{r.origine === 'auto' ? <AutoPill t={t} /> : null}</td>
               <td>{r.decideur || '—'}</td>
+              {canDecide && <td><button type="button" className="btn btn-sm" onClick={() => removeRelease(r)} style={{ background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }}>Suppr.</button></td>}
             </tr>
           ))}
-          {recent.length === 0 && <tr><td colSpan={5} className="empty-row">{t('qhse.lib.noRecent')}</td></tr>}
+          {recent.length === 0 && <tr><td colSpan={canDecide ? 6 : 5} className="empty-row">{t('qhse.lib.noRecent')}</td></tr>}
         </tbody></table>
       </div>
     </div>

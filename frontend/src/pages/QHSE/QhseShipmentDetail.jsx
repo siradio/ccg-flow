@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import QhseDeleteButton from './QhseDeleteButton';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
@@ -53,6 +54,7 @@ export default function QhseShipmentDetail() {
     <div>
       <QhseSubnav />
       <h1 className="page-title">{c.numero} · {c.destination || ''}</h1>
+      <div style={{ margin: '-6px 0 10px' }}><QhseDeleteButton sub="qhse.expeditions" path={`/qhse/shipments/${id}`} backTo="/qhse/expeditions" label="Supprimer le contrôle" /></div>
       <div className="card" style={{ maxWidth: 680, marginBottom: 14 }}>
         <div className="kv"><b>{t('qhse.prod.date')}</b><span>{c.date_controle || '—'}</span></div>
         <div className="kv"><b>{t('qhse.exp.destination')}</b><span>{c.destination || '—'}</span></div>
