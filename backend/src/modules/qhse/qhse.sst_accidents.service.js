@@ -100,6 +100,16 @@ async function saveActions(user, id, rows) {
   return getAccidentDetail(id);
 }
 
+// Suppression d'un événement SST : refusée s'il est clôturé (enregistrement finalisé). Sinon les
+// actions liées sont supprimées en cascade (FK ON DELETE CASCADE).
+async function deleteAccident(user, id) {
+  const a = await one('SELECT statut FROM qhse_sst_accidents WHERE id = $1', [id]);
+  if (!a) throw httpError(404, 'Événement introuvable.');
+  if (a.statut === 'cloture') throw httpError(409, 'Impossible de supprimer un événement clôturé.');
+  await run('DELETE FROM qhse_sst_accidents WHERE id = $1', [id]);
+  return { deleted: true };
+}
+
 async function closeAccident(user, id) {
   const a = await one('SELECT statut FROM qhse_sst_accidents WHERE id = $1', [id]);
   if (!a) throw httpError(404, 'Événement introuvable.');
@@ -235,4 +245,4 @@ async function sendAccidentReport(user, id) {
   return { sent: true, recipients: to };
 }
 
-module.exports = { listAccidents, createAccident, getAccidentDetail, updateAccident, saveActions, closeAccident, listHours, saveHours, indicators, sendAccidentReport };
+module.exports = { listAccidents, createAccident, getAccidentDetail, updateAccident, saveActions, closeAccident, deleteAccident, listHours, saveHours, indicators, sendAccidentReport };
