@@ -42,13 +42,19 @@ function fillFormat(b, designation) {
   }
 }
 
-// type_article dérivé du code de la catégorie (même logique que la migration 047). Les catégories
-// « métier » (produit_fini / matiere_premiere / consommable) donnent le type ; tout le reste → 'autre'.
+// type_article dérivé de la catégorie. Les catégories « métier » (produit_fini / matiere_premiere /
+// consommable) donnent le type ; tout le reste → 'autre'. On tolère un code non standard (catégories
+// recréées en prod avec un code auto) en retombant sur le NOM normalisé (minuscules, accents retirés),
+// sinon une édition demoterait silencieusement un produit fini en 'autre'. Cf. migrations 047/164/165.
 const CAT_CODE_TO_TYPE = { produit_fini: 'produit_fini', matiere_premiere: 'matiere_premiere', consommable: 'consommable' };
+const CAT_NAME_TO_TYPE = { 'produit fini': 'produit_fini', 'matiere premiere': 'matiere_premiere', consommable: 'consommable' };
 async function typeFromCategory(categoryId) {
   if (!categoryId) return 'autre';
-  const cat = await one('SELECT code FROM product_categories WHERE id = $1', [categoryId]);
-  return (cat && CAT_CODE_TO_TYPE[cat.code]) || 'autre';
+  const cat = await one('SELECT code, nom FROM product_categories WHERE id = $1', [categoryId]);
+  if (!cat) return 'autre';
+  if (CAT_CODE_TO_TYPE[cat.code]) return CAT_CODE_TO_TYPE[cat.code];
+  const norm = (cat.nom || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  return CAT_NAME_TO_TYPE[norm] || 'autre';
 }
 
 async function withEntityIds(product) {
