@@ -4,67 +4,82 @@
 const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY } = require('../../utils/pdf');
 const { chartBarPng } = require('../reporting/report-chart-img');
 
-const fgFmt = (n) => (n == null ? '—' : Number(n).toLocaleString('fr-FR') + ' FG');
-const eurFmt = (n) => (n == null ? '—' : Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €');
-const dstr = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
+const LEFT = 50;           // marge gauche
+const CONTENT_W = 495;     // largeur utile (A4 595pt - 2×50)
+// Espace fine insécable / insécable non rendus par Helvetica → espace normale.
+const spaces = (s) => String(s).replace(/[  ]/g, ' ');
+const fgFmt = (n) => (n == null ? '—' : spaces(Number(n).toLocaleString('fr-FR')) + ' FG');
+const eurFmt = (n) => (n == null ? '—' : spaces(Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })) + ' €');
+// date_expiration est déjà formatée « JJ/MM/AAAA » côté SQL ; garde-fou si on reçoit une Date/ISO.
+const dstr = (d) => {
+  if (!d) return '—';
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(String(d))) return String(d);
+  const dt = d instanceof Date ? d : new Date(d);
+  if (isNaN(dt.getTime())) return '—';
+  return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`;
+};
 
 async function generateLicenseReportPdf({ stats, expByMonth, upcoming }) {
   const chartMonth = (expByMonth && expByMonth.length)
-    ? await chartBarPng({ items: expByMonth.map(m => ({ label: m.label, value: m.count })), width: 495, height: 230 })
+    ? await chartBarPng({ items: expByMonth.map(m => ({ label: m.label, value: m.count })), width: CONTENT_W, height: 210 })
     : null;
   const typeItems = (stats.par_type || []).filter(x => x.actives > 0).map(x => ({ label: x.type_nom, value: x.actives }));
   const chartType = typeItems.length
-    ? await chartBarPng({ items: typeItems, width: 495, height: 230 })
+    ? await chartBarPng({ items: typeItems, width: CONTENT_W, height: 210 })
     : null;
 
   return renderPdf((doc) => {
-    renderLetterhead(doc, 'Rapport des licences logicielles');
-    doc.fontSize(9).fillColor(MUTED_GRAY)
-      .text('Édité le ' + new Date().toLocaleDateString('fr-FR'), { align: 'right' });
-    doc.moveDown(0.6);
+    const bottom = () => doc.page.height - 60; // limite basse avant pied de page
+    const ensure = (h) => { if (doc.y + h > bottom()) doc.addPage(); };
 
-    // Synthèse (KPI)
-    doc.fontSize(12).fillColor(BRAND_NAVY).text('Synthèse', { underline: false });
-    doc.moveDown(0.3);
-    const rateTxt = stats.eur_gnf_rate ? `1 € = ${Number(stats.eur_gnf_rate).toLocaleString('fr-FR')} FG` : 'taux € → FG non défini';
+    renderLetterhead(doc, 'Rapport des licences logicielles');
+    doc.fontSize(9).font('Helvetica-Oblique').fillColor(MUTED_GRAY)
+      .text('Édité le ' + new Date().toLocaleDateString('fr-FR'), LEFT, doc.y, { width: CONTENT_W, align: 'right' });
+    doc.moveDown(0.8);
+
+    // ---- Synthèse (KPI) ----
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(BRAND_NAVY).text('Synthèse', LEFT, doc.y);
+    doc.moveDown(0.4);
+    const rateTxt = stats.eur_gnf_rate ? `1 € = ${fgFmt(stats.eur_gnf_rate)}` : 'taux € → FG non défini';
     const kpis = [
       ['Licences actives', String(stats.actives ?? 0)],
       ['Total licences', String(stats.total ?? 0)],
       ['Non utilisées', String(stats.non_utilisees ?? 0)],
       ['Expirées', String(stats.expirees ?? 0)],
       [`À renouveler (${stats.jours_alerte ?? 30} j)`, String(stats.a_renouveler ?? 0)],
-      ['Coût annuel', `${fgFmt(stats.cout_annuel_gnf)}  ·  ${eurFmt(stats.cout_annuel_eur)}`],
-      ['Coût mensuel', `${fgFmt(stats.cout_mensuel_gnf)}  ·  ${eurFmt(stats.cout_mensuel_eur)}`],
+      ['Coût annuel', `${fgFmt(stats.cout_annuel_gnf)}   ·   ${eurFmt(stats.cout_annuel_eur)}`],
+      ['Coût mensuel', `${fgFmt(stats.cout_mensuel_gnf)}   ·   ${eurFmt(stats.cout_mensuel_eur)}`],
       ['Taux de change', rateTxt],
     ];
-    doc.fontSize(10).fillColor('black');
+    const ROW_H = 17;
+    doc.fontSize(10);
     kpis.forEach(([k, v]) => {
       const y = doc.y;
-      doc.font('Helvetica').fillColor(MUTED_GRAY).text(k, 50, y, { width: 180, continued: false });
-      doc.font('Helvetica-Bold').fillColor('black').text(v, 235, y, { width: 310 });
-      doc.moveDown(0.15);
+      doc.font('Helvetica').fillColor(MUTED_GRAY).text(k, LEFT, y, { width: 170 });
+      doc.font('Helvetica-Bold').fillColor('black').text(v, LEFT + 180, y, { width: CONTENT_W - 180 });
+      doc.x = LEFT; doc.y = y + ROW_H; // réancrage à gauche pour ne pas décaler la suite
     });
     doc.moveDown(0.6);
 
-    if (chartMonth) {
-      doc.fontSize(12).fillColor(BRAND_NAVY).text('Expirations par mois (licences actives)');
+    // ---- Graphiques ----
+    const chartBlock = (title, png) => {
+      if (!png) return;
+      ensure(24 + 210 + 16);
+      doc.font('Helvetica-Bold').fontSize(12).fillColor(BRAND_NAVY).text(title, LEFT, doc.y, { width: CONTENT_W });
       doc.moveDown(0.3);
-      doc.image(chartMonth, { fit: [495, 230] });
-      doc.moveDown(0.5);
-    }
-    if (chartType) {
-      if (doc.y > doc.page.height - 300) doc.addPage();
-      doc.fontSize(12).fillColor(BRAND_NAVY).text('Licences actives par type');
-      doc.moveDown(0.3);
-      doc.image(chartType, { fit: [495, 230] });
-      doc.moveDown(0.5);
-    }
+      const y = doc.y;
+      doc.image(png, LEFT, y, { fit: [CONTENT_W, 210] });
+      doc.x = LEFT; doc.y = y + 210 + 12;
+    };
+    chartBlock('Expirations par mois (licences actives)', chartMonth);
+    chartBlock('Licences actives par type', chartType);
 
-    // Prochaines expirations
+    // ---- Prochaines expirations ----
     if (upcoming && upcoming.length) {
-      if (doc.y > doc.page.height - 160) doc.addPage();
-      doc.fontSize(12).fillColor(BRAND_NAVY).text('Prochaines expirations');
+      ensure(24 + 40);
+      doc.font('Helvetica-Bold').fontSize(12).fillColor(BRAND_NAVY).text('Prochaines expirations', LEFT, doc.y, { width: CONTENT_W });
       doc.moveDown(0.3);
+      doc.x = LEFT;
       simpleTable(doc, [
         { label: 'Utilisateur', key: 'u', width: 150 },
         { label: 'Licence', key: 't', width: 150 },
@@ -76,7 +91,7 @@ async function generateLicenseReportPdf({ stats, expByMonth, upcoming }) {
         t: r.type_nom || '—',
         e: r.entity_code || '—',
         d: dstr(r.date_expiration),
-        j: r.jours_restants < 0 ? `expirée` : `${r.jours_restants} j`,
+        j: r.jours_restants < 0 ? 'expirée' : `${r.jours_restants} j`,
       })));
     }
   });
