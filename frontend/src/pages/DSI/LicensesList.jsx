@@ -55,6 +55,8 @@ export default function LicensesList() {
   const [filters, setFilters] = useState({ q: '', statut: '', license_type_id: '', entity_id: '' });
   const [modal, setModal] = useState(null); // 'form' | 'types' | 'alert' | 'import'
   const [editing, setEditing] = useState(null);
+  const [displayCur, setDisplayCur] = useState(() => localStorage.getItem('dsi_lic_cur') || 'FG'); // devise d'affichage des coûts
+  const setCur = (c) => { setDisplayCur(c); try { localStorage.setItem('dsi_lic_cur', c); } catch (_) { /* ignore */ } };
 
   const setF = (k, v) => { setFilters(f => ({ ...f, [k]: v })); setPage(1); };
 
@@ -98,7 +100,17 @@ export default function LicensesList() {
       <DsiSubnav />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <h1 className="page-title" style={{ margin: 0 }}>Gestion des licences</h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'inline-flex', border: '1px solid var(--color-border)', borderRadius: 6, overflow: 'hidden' }} title="Devise d'affichage des coûts">
+            {['FG', 'EUR'].map(c => (
+              <button key={c} type="button" onClick={() => setCur(c)}
+                style={{ border: 0, padding: '6px 12px', cursor: 'pointer', fontWeight: 600,
+                  background: displayCur === c ? 'var(--color-primary, #2563eb)' : 'transparent',
+                  color: displayCur === c ? '#fff' : 'var(--color-text)' }}>
+                {c === 'FG' ? 'FG' : '€'}
+              </button>
+            ))}
+          </div>
           <button className="btn btn-secondary" onClick={exportReport}>Exporter le rapport (PDF)</button>
           {canEdit && <button className="btn btn-secondary" onClick={() => setModal('types')}>Types & prix</button>}
           {canEdit && <button className="btn btn-secondary" onClick={() => setModal('alert')}>Alerte d'expiration</button>}
@@ -110,8 +122,12 @@ export default function LicensesList() {
       {stats && (
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '14px 0' }}>
           <StatCard label="Licences actives" value={stats.actives} accent="#15803d" />
-          <StatCard label="Coût annuel" value={fgFmt(stats.cout_annuel_gnf)} sub={eurFmt(stats.cout_annuel_eur)} />
-          <StatCard label="Coût mensuel" value={fgFmt(stats.cout_mensuel_gnf)} sub={eurFmt(stats.cout_mensuel_eur)} />
+          <StatCard label="Coût annuel"
+            value={displayCur === 'EUR' ? eurFmt(stats.cout_annuel_eur) : fgFmt(stats.cout_annuel_gnf)}
+            sub={displayCur === 'EUR' ? fgFmt(stats.cout_annuel_gnf) : eurFmt(stats.cout_annuel_eur)} />
+          <StatCard label="Coût mensuel"
+            value={displayCur === 'EUR' ? eurFmt(stats.cout_mensuel_eur) : fgFmt(stats.cout_mensuel_gnf)}
+            sub={displayCur === 'EUR' ? fgFmt(stats.cout_mensuel_gnf) : eurFmt(stats.cout_mensuel_eur)} />
           <StatCard label={`À renouveler (${stats.jours_alerte} j)`} value={stats.a_renouveler} accent={stats.a_renouveler > 0 ? '#b45309' : undefined} />
           <StatCard label="Expirées" value={stats.expirees} accent={stats.expirees > 0 ? '#b91c1c' : undefined} />
           <StatCard label="Non utilisées" value={stats.non_utilisees} accent={stats.non_utilisees > 0 ? '#b45309' : undefined} />
