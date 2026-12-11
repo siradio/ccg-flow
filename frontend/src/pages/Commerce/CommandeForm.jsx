@@ -56,10 +56,12 @@ export default function CommandeForm() {
 
   const vehicleById = useMemo(() => Object.fromEntries(vehicles.map(v => [v.id, v])), [vehicles]);
 
+  // Le véhicule est DÉFINI par l'affectation du commercial (Commerce → Affectation véhicule) : on le
+  // reprend systématiquement (et on le vide si le commercial n'en a aucun). Non modifiable ici.
   function onSelectCommercial(cid) {
     setCommercialId(cid);
     const c = commerciaux.find(x => String(x.id) === String(cid));
-    if (c && c.vehicle_id && !vehicleId) setVehicleId(c.vehicle_id);
+    setVehicleId(c && c.vehicle_id ? c.vehicle_id : '');
   }
 
   const priceOf = p => (beneficiaireType === 'grossiste' ? p.prix_grossiste : p.prix_commercial);
@@ -226,10 +228,25 @@ export default function CommandeForm() {
           )}
           <div>
             <label style={lbl}>Véhicule</label>
-            <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} style={sel}>
-              <option value="">— aucun —</option>
-              {vehicles.map(v => <option key={v.id} value={v.id}>{v.immatriculation}{v.marque ? ' — ' + v.marque : ''}</option>)}
-            </select>
+            {beneficiaireType === 'commercial' ? (
+              <>
+                <div style={{ ...sel, display: 'flex', alignItems: 'center', minHeight: 36, background: 'var(--color-hover)' }}>
+                  <span style={{ color: selVehicle ? 'var(--color-text)' : 'var(--color-text-muted)' }}>
+                    {selVehicle
+                      ? `${selVehicle.immatriculation}${selVehicle.marque ? ' — ' + selVehicle.marque : ''}`
+                      : (commercialId ? 'Aucun véhicule affecté' : '— choisir un commercial —')}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 4, lineHeight: 1.35 }}>
+                  Défini par l'affectation du commercial. Pour le changer : <strong>Commerce → Affectation véhicule</strong>.
+                </div>
+              </>
+            ) : (
+              <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} style={sel}>
+                <option value="">— aucun —</option>
+                {vehicles.map(v => <option key={v.id} value={v.id}>{v.immatriculation}{v.marque ? ' — ' + v.marque : ''}</option>)}
+              </select>
+            )}
           </div>
           <div>
             <label style={lbl}>Afficher la BU</label>

@@ -41,6 +41,21 @@ const EDITABLE = [
 ];
 const emptyToNull = v => (v === '' || v === undefined ? null : v);
 
+// Un véhicule ne peut être affecté qu'à UN SEUL commercial (voir index unique, migration 166).
+// Renvoie le commercial qui détient déjà `vehicleId` (hors `exceptId`), ou null.
+async function vehicleHolder(vehicleId, exceptId) {
+  const vid = emptyToNull(vehicleId);
+  if (!vid) return null;
+  const params = [vid];
+  let extra = '';
+  if (exceptId) { params.push(exceptId); extra = ' AND c.id <> $2'; }
+  return one(`SELECT c.id, c.code,
+                     TRIM(CONCAT(COALESCE(e.prenom, c.prenom, ''), ' ', COALESCE(e.nom, c.nom, ''))) AS nom
+                FROM commerciaux c LEFT JOIN employees e ON e.id = c.employee_id
+               WHERE c.vehicle_id = $1${extra} LIMIT 1`, params);
+}
+const vehicleConflictMsg = (h) => `Véhicule déjà affecté au commercial ${h.code}${h.nom ? ' — ' + h.nom : ''}. Retirez-le d'abord de ce commercial.`;
+
 // Synchronise les BU couvertes d'un commercial (table de liaison). La BU principale est toujours
 // incluse. `ids` = tableau d'ids (ou undefined pour ne garder que la principale).
 async function syncCommercialBUs(commercialId, ids, principaleId) {
@@ -92,6 +107,10 @@ router.post('/', requireAuth, requireCreate, async (req, res, next) => {
     if (b.type === 'interne' && !b.employee_id) {
       return res.status(400).json({ error: 'Sélectionnez un employé pour un commercial interne.' });
     }
+    if ('vehicle_id' in b) {
+      const h = await vehicleHolder(b.vehicle_id, null);
+      if (h) return res.status(409).json({ error: vehicleConflictMsg(h) });
+    }
     const vals = EDITABLE.map(c => emptyToNull(b[c]));
     const cols = EDITABLE.join(', ');
     const ph = EDITABLE.map((_, i) => `$${i + 1}`).join(', ');
@@ -116,6 +135,10 @@ router.put('/:id', requireAuth, requireEdit, async (req, res, next) => {
     const b = req.body || {};
     if (b.business_unit_id && !canWriteBusinessUnit(req.user, Number(b.business_unit_id))) {
       return res.status(403).json({ error: 'BU non autorisée.' });
+    }
+    if ('vehicle_id' in b) {
+      const h = await vehicleHolder(b.vehicle_id, id);
+      if (h) return res.status(409).json({ error: vehicleConflictMsg(h) });
     }
     const sets = [];
     const params = [];
