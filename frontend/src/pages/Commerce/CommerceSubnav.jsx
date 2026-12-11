@@ -15,6 +15,7 @@ export const NAV = [
   ['/commerce/rapports', 'com.nav.rapports', 'commerce.rapports'],
   ['/commerce/commerciaux', 'com.nav.commerciaux', 'commerce.commerciaux'],
   ['/commerce/affectations', 'com.nav.affectations', 'commerce.commerciaux'],
+  ['/commerce/affectation-vehicule', 'com.nav.affectationVehicule', 'commerce.commerciaux'],
   ['/commerce/moyens', 'com.nav.moyens', 'commerce.parametres'],
   ['/commerce/banques', 'com.nav.banques', 'commerce.parametres'],
   ['/commerce/zones', 'com.nav.zones', 'commerce.parametres'],

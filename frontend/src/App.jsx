@@ -80,6 +80,7 @@ import VersementDetail from './pages/Commerce/VersementDetail';
 import DashboardCommerce from './pages/Commerce/DashboardCommerce';
 import ObjectifsPage from './pages/Commerce/ObjectifsPage';
 import CommercialFiche from './pages/Commerce/CommercialFiche';
+import CommercialVehicles from './pages/Commerce/CommercialVehicles';
 import CommerceImport from './pages/Commerce/CommerceImport';
 import CommissionsPage from './pages/Commerce/CommissionsPage';
 import RapportsPage from './pages/Commerce/RapportsPage';
@@ -242,6 +243,7 @@ export default function App() {
         <Route path="commerce/import" element={<RequireModule subModule="commerce.versements" minNiveau="ajout"><CommerceImport /></RequireModule>} />
         <Route path="commerce/parametres" element={<RequireModule subModule="commerce.parametres"><CommerceParametres /></RequireModule>} />
         <Route path="commerce/commerciaux/:id" element={<RequireModule subModule="commerce.commerciaux"><CommercialFiche /></RequireModule>} />
+        <Route path="commerce/affectation-vehicule" element={<RequireModule subModule="commerce.commerciaux"><CommercialVehicles /></RequireModule>} />
         <Route path="commerce/tarifs" element={<RequireModule subModule="commerce.parametres"><TarifsPage /></RequireModule>} />
         <Route path="commerce/commandes" element={<RequireModule subModule="commerce.commandes"><CommandesList /></RequireModule>} />
         <Route path="commerce/commandes/dashboard" element={<RequireModule subModule="commerce.commandes"><CommandesDashboard /></RequireModule>} />
