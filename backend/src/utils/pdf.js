@@ -330,6 +330,10 @@ async function generateEvaluationPdf({ evaluation, lignes, employeNom, managerNo
     doc.text(`Employé : ${employeNom || '—'}${evaluation.poste ? ' — ' + evaluation.poste : ''}`);
     doc.text(`Manager : ${managerNom || '—'}`);
     doc.text(`Campagne : ${campagne || '—'}     Année : ${evaluation.annee || '—'}     Barème : 1 à ${evaluation.echelle_max}`);
+    if (Number(evaluation.echelle_max) === 5) {
+      doc.fontSize(9).fillColor('#555').text('Barème des notes : 1 Insuffisant · 2 À améliorer · 3 Satisfaisant · 4 Bon · 5 Excellent');
+      doc.fontSize(11).fillColor('black');
+    }
     if (evaluation.note_globale_employe != null || evaluation.note_globale_manager != null) {
       doc.text(`Note globale — employé : ${evaluation.note_globale_employe ?? '—'} / ${evaluation.echelle_max}    manager : ${evaluation.note_globale_manager ?? '—'} / ${evaluation.echelle_max}`);
     }

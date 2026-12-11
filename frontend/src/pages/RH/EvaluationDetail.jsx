@@ -38,6 +38,12 @@ export default function EvaluationDetail() {
   const editMgr = e.statut === 'evaluation_manager' && e.can_act;
   const editRh = e.statut === 'avis_rh' && e.can_act;
   const noteOpts = Array.from({ length: e.echelle_max }, (_, i) => i + 1);
+  // Barème qualitatif standard (échelle 1→5). Hors échelle 5, on n'affiche que les numéros.
+  const NOTE_LABELS = { 1: 'Insuffisant', 2: 'À améliorer', 3: 'Satisfaisant', 4: 'Bon', 5: 'Excellent' };
+  const useLabels = e.echelle_max === 5;
+  const noteTitle = n => (useLabels ? (NOTE_LABELS[n] || '') : '');
+  const noteOption = n => (useLabels ? `${n} — ${NOTE_LABELS[n]}` : String(n));
+  const showNote = v => (v == null || v === '' ? '—' : (useLabels && NOTE_LABELS[v] ? `${v} — ${NOTE_LABELS[v]}` : v));
   const STEP_FR = { brouillon: 'Créateur (brouillon)', auto_evaluation: 'Auto-évaluation', evaluation_manager: 'Évaluation manager' };
   const returnTargets = ORDER.slice(0, ORDER.indexOf(e.statut)).filter(s => ['brouillon', 'auto_evaluation', 'evaluation_manager'].includes(s));
   const peutAnnuler = (e.is_manager || e.is_rh) && e.statut !== 'cloturee' && e.statut !== 'annulee';
@@ -115,6 +121,17 @@ export default function EvaluationDetail() {
           })}
         </div>
 
+        {/* Légende du barème : indique ce que vaut chaque note */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-muted)' }}>Barème des notes :</span>
+          {noteOpts.map(n => (
+            <span key={n} className="badge" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-text)', fontSize: 12, fontWeight: 500 }}>
+              <strong>{n}</strong>{useLabels ? ` · ${NOTE_LABELS[n]}` : ''}
+            </span>
+          ))}
+          {!useLabels && <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>(1 = le plus faible, {e.echelle_max} = le meilleur)</span>}
+        </div>
+
         {/* Grille de compétences */}
         <div className="table-wrap">
           <table className="table" style={{ width: '100%' }}>
@@ -127,11 +144,11 @@ export default function EvaluationDetail() {
                     <tr key={l.id}>
                       <td>{l.libelle}</td>
                       <td>{editEmp
-                        ? <select value={l.note_employe ?? ''} onChange={ev => setLigne(l.id, 'note_employe', ev.target.value)}><option value="">—</option>{noteOpts.map(n => <option key={n} value={n}>{n}</option>)}</select>
-                        : (l.note_employe ?? '—')}</td>
+                        ? <select value={l.note_employe ?? ''} onChange={ev => setLigne(l.id, 'note_employe', ev.target.value)}><option value="">—</option>{noteOpts.map(n => <option key={n} value={n} title={noteTitle(n)}>{noteOption(n)}</option>)}</select>
+                        : showNote(l.note_employe)}</td>
                       <td>{editMgr
-                        ? <select value={l.note_manager ?? ''} onChange={ev => setLigne(l.id, 'note_manager', ev.target.value)}><option value="">—</option>{noteOpts.map(n => <option key={n} value={n}>{n}</option>)}</select>
-                        : (l.note_manager ?? '—')}</td>
+                        ? <select value={l.note_manager ?? ''} onChange={ev => setLigne(l.id, 'note_manager', ev.target.value)}><option value="">—</option>{noteOpts.map(n => <option key={n} value={n} title={noteTitle(n)}>{noteOption(n)}</option>)}</select>
+                        : showNote(l.note_manager)}</td>
                       <td>{editMgr
                         ? <input value={l.commentaire_manager ?? ''} onChange={ev => setLigne(l.id, 'commentaire_manager', ev.target.value)} style={{ width: '100%' }} />
                         : (l.commentaire_manager || '—')}</td>
