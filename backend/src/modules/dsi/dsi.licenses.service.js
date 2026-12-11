@@ -130,7 +130,8 @@ async function getReportData() {
      WHERE statut = 'actif' AND date_expiration IS NOT NULL
      GROUP BY 1, 2 ORDER BY ym`);
   const upcoming = await all(`
-    SELECT l.display_name, l.upn, l.date_expiration, t.nom AS type_nom, e.code AS entity_code,
+    SELECT l.display_name, l.upn, to_char(l.date_expiration, 'DD/MM/YYYY') AS date_expiration,
+           t.nom AS type_nom, e.code AS entity_code,
            (l.date_expiration - CURRENT_DATE)::int AS jours_restants
       FROM dsi_licenses l
       LEFT JOIN dsi_license_types t ON t.id = l.license_type_id
