@@ -91,6 +91,7 @@ import AchatsDetail from './pages/Accounting/AchatsDetail';
 import BdcCommercial from './pages/Accounting/BdcCommercial';
 import DsiHome from './pages/DSI/DsiHome';
 import DsiReferentiels from './pages/DSI/DsiReferentiels';
+import LicensesList from './pages/DSI/LicensesList';
 import ParcList from './pages/DSI/ParcList';
 import ParcDetail from './pages/DSI/ParcDetail';
 import Affectations from './pages/DSI/Affectations';
@@ -193,6 +194,7 @@ export default function App() {
         <Route path="dsi/risques" element={<RequireModule subModule="dsi.risques"><RisquesList /></RequireModule>} />
         <Route path="dsi/rapports" element={<RequireModule subModule="dsi.rapports"><RapportsList /></RequireModule>} />
         <Route path="dsi/rapports/:id" element={<RequireModule subModule="dsi.rapports"><RapportDetail /></RequireModule>} />
+        <Route path="dsi/licences" element={<RequireModule subModule="dsi.licences"><LicensesList /></RequireModule>} />
         <Route path="dsi/referentiels" element={<RequireModule subModule="dsi.referentiels"><DsiReferentiels /></RequireModule>} />
 
         <Route path="rh/dashboard" element={<RequireRh><RhDashboard /></RequireRh>} />

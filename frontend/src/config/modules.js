@@ -24,7 +24,7 @@ export const MODULE_SUB_KEYS = {
   comptabilite: ['comptabilite.achats', 'comptabilite.bdc'],
   dsi: [
     'dsi.support', 'dsi.dashboard', 'dsi.parc', 'dsi.affectations', 'dsi.maintenance', 'dsi.tickets',
-    'dsi.activites', 'dsi.projets', 'dsi.risques', 'dsi.rapports', 'dsi.referentiels',
+    'dsi.activites', 'dsi.projets', 'dsi.risques', 'dsi.rapports', 'dsi.referentiels', 'dsi.licences',
   ],
   // Module QHSE — s'étoffe au fil des lots (Lot 0 : référentiels ; Lot 1 : analyses labo ;
   // Lot 2 : contrôles production + échantillonnage ; Lot 3 : non-conformités + libération ;

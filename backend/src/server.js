@@ -122,6 +122,7 @@ app.use('/api/dsi/dashboard', require('./modules/dsi/dsi.dashboard.routes'));
 app.use('/api/dsi/reports', require('./modules/dsi/dsi.reports.routes'));
 app.use('/api/dsi/my', require('./modules/dsi/dsi.self.routes'));
 app.use('/api/dsi/settings', require('./modules/dsi/dsi.settings.routes'));
+app.use('/api/dsi/licenses', require('./modules/dsi/dsi.licenses.routes'));
 app.use('/api/direction', require('./modules/direction/direction.routes'));
 // Module QHSE — Lot 0 : référentiels du laboratoire ; Lot 1 : analyses ; Lot 2 : contrôles
 // production + échantillonnage en ligne.
@@ -202,6 +203,8 @@ async function start() {
     require('./modules/reporting/scheduler').startReportScheduler();
     // Rappel hebdomadaire (vendredi) aux directeurs de BU : demande de journaliers pour S+1.
     require('./modules/rh/journaliers-reminder').startJournaliersReminder();
+    // Planificateur des alertes d'expiration des licences logicielles (DSI).
+    require('./modules/dsi/dsi-licence-alerts').startLicenceAlerts();
   });
 }
 
