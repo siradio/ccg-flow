@@ -17,12 +17,22 @@ export default function QhseSstAccidents() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const canEdit = hasSubModuleLevel(user, 'qhse.sst_accidents', 'ajout');
+  const canDelete = hasSubModuleLevel(user, 'qhse.sst_accidents', 'edition');
   const [list, setList] = useState([]);
   const [bus, setBus] = useState([]);
   const [entities, setEntities] = useState([]);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [flt, setFlt] = useState({ bu: '', type: '', statut: '' });
+  const setFilter = (k, v) => setFlt(p => ({ ...p, [k]: v }));
+
+  const filtered = list.filter(a => {
+    if (flt.bu && String(a.business_unit_id) !== String(flt.bu)) return false;
+    if (flt.type && a.type_evenement !== flt.type) return false;
+    if (flt.statut && a.statut !== flt.statut) return false;
+    return true;
+  });
 
   const load = () => client.get('/qhse/sst/accidents').then(r => setList(r.data)).catch(() => {});
   useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
@@ -38,6 +48,12 @@ export default function QhseSstAccidents() {
       if (r.data?.id) navigate(`/qhse/sst/accidents/${r.data.id}`);
       else load();
     } catch (e2) { setErr(e2.response?.data?.error || t('rh.saveError')); }
+  }
+
+  async function remove(a) {
+    if (!window.confirm(t('qhse.ssta.deleteConfirm'))) return;
+    try { await client.delete(`/qhse/sst/accidents/${a.id}`); load(); }
+    catch (e) { window.alert(e.response?.data?.error || t('rh.saveError')); }
   }
 
   return (
@@ -77,14 +93,29 @@ export default function QhseSstAccidents() {
       )}
 
       <h3 style={{ marginBottom: 6 }}>{t('qhse.ssta.listTitle')}</h3>
+      <div className="card" style={{ marginBottom: 10, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+        <label className="field" style={{ margin: 0 }}>BU
+          <select value={flt.bu} onChange={e => setFilter('bu', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ssta.gravite')}
+          <select value={flt.type} onChange={e => setFilter('type', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{TYPES.map(x => <option key={x} value={x}>{t('qhse.ssttype.' + x)}</option>)}
+          </select></label>
+        <label className="field" style={{ margin: 0 }}>{t('qhse.ana.statut')}
+          <select value={flt.statut} onChange={e => setFilter('statut', e.target.value)}>
+            <option value="">{t('qhse.ana.all')}</option>{['declare', 'enquete', 'cloture'].map(s => <option key={s} value={s}>{t('qhse.sstastatut.' + s)}</option>)}
+          </select></label>
+        <button className="btn btn-secondary btn-sm" onClick={() => setFlt({ bu: '', type: '', statut: '' })}>{t('qhse.ana.resetFilters')}</button>
+      </div>
       <div className="table-wrap">
         <table>
           <thead><tr>
-            <th>N°</th><th>{t('qhse.ssta.date')}</th><th>{t('qhse.ssta.personne')}</th><th>{t('qhse.ssta.type')}</th><th>{t('qhse.sstr.unite')}</th><th>{t('qhse.dash.entite')}</th>
+            <th>N°</th><th>{t('qhse.ssta.date')}</th><th>{t('qhse.ssta.personne')}</th><th>{t('qhse.ssta.gravite')}</th><th>{t('qhse.sstr.unite')}</th><th>{t('qhse.dash.entite')}</th>
             <th>{t('qhse.ssta.jours')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(a => (
+            {filtered.map(a => (
               <tr key={a.id}>
                 <td>{a.numero}</td>
                 <td>{dstr(a.date_evenement) || '—'}</td>
@@ -94,10 +125,13 @@ export default function QhseSstAccidents() {
                 <td>{a.entite_code || '—'}</td>
                 <td>{a.jours_perdus ?? '—'}</td>
                 <td>{t('qhse.sstastatut.' + a.statut)}</td>
-                <td><Link to={`/qhse/sst/accidents/${a.id}`}>{t('qhse.ana.open')}</Link></td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <Link to={`/qhse/sst/accidents/${a.id}`}>{t('qhse.ana.open')}</Link>
+                  {canDelete && a.statut !== 'cloture' && <>{' · '}<a style={{ cursor: 'pointer', color: 'var(--status-red-fg)' }} onClick={() => remove(a)}>{t('qhse.ana.delete')}</a></>}
+                </td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.ssta.none')}</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={9} className="empty-row">{t('qhse.ssta.none')}</td></tr>}
           </tbody>
         </table>
       </div>
