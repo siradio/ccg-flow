@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const EMPTY = { code: '', libelle: '', type: '', localisation: '', business_unit_id: '', entity_id: '', criticite: '', frequence_mois: '', statut: 'en_service' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
 
@@ -25,6 +27,8 @@ export default function QhseEquipment() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/equipment').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -77,7 +81,7 @@ export default function QhseEquipment() {
             <th>{t('qhse.eq.criticite')}</th><th>{t('qhse.eq.prochaine')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(e => {
+            {paged.map(e => {
               const due = dueState(e.prochaine_verif);
               return (
                 <tr key={e.id}>
@@ -97,6 +101,7 @@ export default function QhseEquipment() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

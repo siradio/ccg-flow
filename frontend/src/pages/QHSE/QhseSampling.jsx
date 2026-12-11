@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const EMPTY = { date_prelevement: '', product_id: '', format_id: '', conditioning_line_id: '', business_unit_id: '', plan_id: '', numero_lot: '', responsable: '' };
 
 // Échantillonnage en ligne (CQ-PR003) : liste + création d'une session de prélèvement rattachée à un
@@ -20,6 +22,8 @@ export default function QhseSampling() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = sessions.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/samplings').then(r => setSessions(r.data)).catch(() => {});
   useEffect(() => {
@@ -90,7 +94,7 @@ export default function QhseSampling() {
             <th>{t('qhse.samp.count')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {sessions.map(s => (
+            {paged.map(s => (
               <tr key={s.id}>
                 <td>{s.numero}</td>
                 <td>{s.date_prelevement || '—'}</td>
@@ -105,6 +109,7 @@ export default function QhseSampling() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={sessions.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

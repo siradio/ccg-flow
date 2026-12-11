@@ -32,5 +32,8 @@ router.put('/:id/readings', requireCreate, async (req, res, next) => {
 router.post('/:id/close', requireEdit, async (req, res, next) => {
   try { res.json(await service.closeControl(req.user, Number(req.params.id))); } catch (e) { next(e); }
 });
+router.delete('/:id', requireEdit, async (req, res, next) => {
+  try { await service.deleteControl(Number(req.params.id)); res.json({ ok: true }); } catch (e) { next(e); }
+});
 
 module.exports = router;

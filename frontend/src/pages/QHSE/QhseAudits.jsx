@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const TYPES = ['interne', 'externe', 'fournisseur'];
 const EMPTY = { date_audit: '', type_audit: 'interne', perimetre: '', auditeur: '', referentiel: '', business_unit_id: '', entity_id: '' };
 const dstr = v => (v ? String(v).slice(0, 10) : '');
@@ -19,6 +21,8 @@ export default function QhseAudits() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/audits').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -67,7 +71,7 @@ export default function QhseAudits() {
             <th>{t('qhse.aud.constats')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(a => (
+            {paged.map(a => (
               <tr key={a.id}>
                 <td>{a.numero}</td>
                 <td>{dstr(a.date_audit) || '—'}</td>
@@ -83,6 +87,7 @@ export default function QhseAudits() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

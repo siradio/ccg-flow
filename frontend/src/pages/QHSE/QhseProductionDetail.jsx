@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import client from '../../api/client';
 import QhseSubnav from './QhseSubnav';
+import QhseDeleteButton from './QhseDeleteButton';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
@@ -52,7 +53,10 @@ export default function QhseProductionDetail() {
   return (
     <div>
       <QhseSubnav />
-      <h1 className="page-title">{c.numero} · {c.product_nom || ''}</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <h1 className="page-title" style={{ margin: 0 }}>{c.numero} · {c.product_nom || ''}</h1>
+        <QhseDeleteButton sub="qhse.production" path={`/qhse/production/${id}`} backTo="/qhse/production" />
+      </div>
       <div className="card" style={{ maxWidth: 680, marginBottom: 14 }}>
         <div className="kv"><b>{t('qhse.prod.date')}</b><span>{c.date_controle || '—'}</span></div>
         <div className="kv"><b>{t('qhse.ana.product')}</b><span>{c.product_nom || '—'}{c.format_libelle ? ` · ${c.format_libelle}` : ''}</span></div>

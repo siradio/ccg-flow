@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 import { ConfBadge } from './qhseConformite';
 
+const PAGE_SIZE = 20;
 const EMPTY = { date_controle: '', product_id: '', format_id: '', conditioning_line_id: '', business_unit_id: '', entity_id: '', numero_lot: '', equipe: '', responsable: '' };
 
 // Contrôles de production (CQ-PR003) : liste + création d'une session de contrôle en ligne. Les
@@ -21,6 +23,8 @@ export default function QhseProduction() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = controls.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/production').then(r => setControls(r.data)).catch(() => {});
   useEffect(() => {
@@ -97,7 +101,7 @@ export default function QhseProduction() {
             <th>{t('qhse.prod.equipe')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.ana.conf')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {controls.map(c => (
+            {paged.map(c => (
               <tr key={c.id}>
                 <td>{c.numero}</td>
                 <td>{c.date_controle || '—'}</td>
@@ -114,6 +118,7 @@ export default function QhseProduction() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={controls.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import client from '../../api/client';
 import Modal from '../../components/Modal.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import QhseSupplierSubnav from './QhseSupplierSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const TYPES = ['qualification', 'periodique'];
 const STATUTS = ['en_cours', 'qualifie', 'sous_reserve', 'rejete'];
 // Grille de critères par défaut (éditable) — proposée, non imposée.
@@ -28,6 +30,8 @@ export default function QhseSupplierEval() {
   const [list, setList] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/supplier-evaluations').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -55,7 +59,7 @@ export default function QhseSupplierEval() {
             <th>{t('qhse.sev.note')}</th><th>{t('qhse.sev.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(e => (
+            {paged.map(e => (
               <tr key={e.id}>
                 <td>{e.supplier_nom}</td>
                 <td>{dstr(e.date_evaluation) || '—'}</td>
@@ -72,6 +76,7 @@ export default function QhseSupplierEval() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
 
       {editing && <Editor initial={editing} suppliers={suppliers} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>

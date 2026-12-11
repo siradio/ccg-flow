@@ -92,4 +92,9 @@ async function closeControl(user, controlId) {
   return getControlDetail(controlId);
 }
 
-module.exports = { listControls, createControl, getControlDetail, saveReadings, closeControl };
+// Suppression en cascade (les relevés qhse_production_readings sont ON DELETE CASCADE).
+async function deleteControl(id) {
+  await run('DELETE FROM qhse_production_controls WHERE id = $1', [id]);
+}
+
+module.exports = { listControls, createControl, getControlDetail, saveReadings, closeControl, deleteControl };

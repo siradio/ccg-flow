@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import QhseSupplierSubnav from './QhseSupplierSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const CATEGORIES = ['matiere_premiere', 'emballage', 'autre'];
 const EMPTY = {
   date_reclamation: '', supplier_id: '', categorie: 'matiere_premiere', canal: '', type_reclamation: '',
@@ -25,6 +27,8 @@ export default function QhseSupplierComplaints() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/supplier-complaints').then(r => setList(r.data)).catch(() => {});
   useEffect(() => {
@@ -108,7 +112,7 @@ export default function QhseSupplierComplaints() {
             <th>{t('qhse.scmp.product')}</th><th>{t('qhse.nc.gravite')}</th><th>{t('qhse.scmp.email')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(c => (
+            {paged.map(c => (
               <tr key={c.id}>
                 <td>{c.numero}</td>
                 <td>{c.date_reclamation || '—'}</td>
@@ -125,6 +129,7 @@ export default function QhseSupplierComplaints() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
     </div>
   );
 }

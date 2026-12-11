@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import client from '../../api/client';
 import Modal from '../../components/Modal.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 
+const PAGE_SIZE = 20;
 const NIVEAU_COLORS = {
   faible: { bg: 'var(--status-green-bg)', fg: 'var(--status-green-fg)' },
   modere: { bg: 'var(--status-blue-bg)', fg: 'var(--status-blue-fg)' },
@@ -31,6 +33,8 @@ export default function QhseSstRisks() {
   const [bus, setBus] = useState([]);
   const [entities, setEntities] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [page, setPage] = useState(1);
+  const paged = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const load = () => client.get('/qhse/sst/risks').then(r => setList(r.data)).catch(() => {});
   useEffect(() => { load(); client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {}); }, []);
@@ -53,7 +57,7 @@ export default function QhseSstRisks() {
             <th>{t('qhse.sstr.unite')}</th><th>{t('qhse.dash.entite')}</th><th>{t('qhse.sstr.danger')}</th><th>G×P×E</th><th>Score</th><th>{t('qhse.sstr.niveau')}</th><th>{t('qhse.ana.statut')}</th><th></th>
           </tr></thead>
           <tbody>
-            {list.map(r => (
+            {paged.map(r => (
               <tr key={r.id}>
                 <td>{r.unite_travail || '—'}{r.bu_nom ? ` · ${r.bu_nom}` : ''}</td>
                 <td>{r.entite_code || '—'}</td>
@@ -72,6 +76,7 @@ export default function QhseSstRisks() {
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={list.length} pageSize={PAGE_SIZE} onPage={setPage} />
 
       {editing && <Editor initial={editing} bus={bus} entities={entities} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
