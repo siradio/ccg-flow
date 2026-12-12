@@ -2,6 +2,7 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.mpem.receptions.service');
+const notify = require('./qhse.mpem.notify');
 
 // Volet B — réceptions & contrôle par lot. Lecture ouverte à tout authentifié ;
 // écriture par niveau sur le sous-module 'qhse.mpem_reception'.
@@ -43,14 +44,38 @@ router.delete('/:id', requireAuth, requireEdit, async (req, res, next) => {
 
 // Lots (fiches de contrôle)
 router.post('/:id/lots', requireAuth, requireEdit, async (req, res, next) => {
-  try { res.status(201).json(await service.addLot(req.params.id, req.body || {})); } catch (e) { next(e); }
+  try {
+    const actorId = req.user && req.user.id;
+    const lot = await service.addLot(req.params.id, req.body || {});
+    res.status(201).json(lot);
+    // Alerte « référence non qualifiée » si la réf. du lot n'est pas qualifiée pour ce fournisseur.
+    (async () => {
+      const rec = await service.get(req.params.id);
+      if (!rec) return;
+      const q = await service.qualification(rec.supplier_id, lot.article_id);
+      if (!q.qualifie) {
+        const full = (rec.lots || []).find((x) => x.id === lot.id) || lot;
+        await notify.lotNonQualifie(rec, full, actorId);
+      }
+    })().catch(() => {});
+  } catch (e) { next(e); }
 });
 
 router.put('/lots/:lotId', requireAuth, requireEdit, async (req, res, next) => {
   try {
-    const row = await service.updateLot(req.params.lotId, req.body || {}, req.user && req.user.id);
+    const actorId = req.user && req.user.id;
+    const row = await service.updateLot(req.params.lotId, req.body || {}, actorId);
     if (!row) return res.status(404).json({ error: 'Introuvable.' });
     res.json(row);
+    // Alerte « lot bloqué / rejeté » sur décision défavorable (best-effort).
+    if (row.decision === 'bloque' || row.decision === 'rejete') {
+      (async () => {
+        const rec = await service.get(row.reception_id);
+        if (!rec) return;
+        const full = (rec.lots || []).find((x) => x.id === row.id) || row;
+        await notify.lotDecision(rec, full, actorId);
+      })().catch(() => {});
+    }
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
     next(e);

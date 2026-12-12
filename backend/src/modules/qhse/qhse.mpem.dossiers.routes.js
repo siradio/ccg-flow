@@ -2,6 +2,7 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.mpem.dossiers.service');
+const notify = require('./qhse.mpem.notify');
 const { generateFicheQualificationPdf } = require('./qhse.mpem.fiche.pdf');
 
 // Volet A — dossiers de qualification. Lecture ouverte à tout authentifié ;
@@ -25,15 +26,24 @@ router.get('/:id', requireAuth, async (req, res, next) => {
 
 router.post('/', requireAuth, requireCreate, async (req, res, next) => {
   try {
-    res.status(201).json(await service.create(req.body || {}, req.user && req.user.id));
+    const actorId = req.user && req.user.id;
+    const row = await service.create(req.body || {}, actorId);
+    res.status(201).json(row);
+    // Alerte « nouvelle demande de qualification » (best-effort, non bloquant).
+    service.get(row.id).then((d) => notify.dossierCree(d, actorId)).catch(() => {});
   } catch (e) { next(e); }
 });
 
 router.put('/:id', requireAuth, requireEdit, async (req, res, next) => {
   try {
-    const row = await service.update(req.params.id, req.body || {}, req.user && req.user.id);
+    const actorId = req.user && req.user.id;
+    const row = await service.update(req.params.id, req.body || {}, actorId);
     if (!row) return res.status(404).json({ error: 'Introuvable.' });
     res.json(row);
+    // Alerte « décision de qualification » quand une décision finale est posée (best-effort).
+    if (req.body && req.body.decision_finale) {
+      service.get(req.params.id).then((d) => notify.decisionQualification(d, actorId)).catch(() => {});
+    }
   } catch (e) { next(e); }
 });
 
@@ -62,9 +72,14 @@ router.put('/:id/resultats', requireAuth, requireEdit, async (req, res, next) =>
 
 router.post('/:id/valider-analyses', requireAuth, requireEdit, async (req, res, next) => {
   try {
+    const actorId = req.user && req.user.id;
     const r = await service.validerAnalyses(req.params.id);
     if (!r) return res.status(404).json({ error: 'Introuvable.' });
     res.json(r);
+    // Alerte « analyses non conformes » si le verdict global est non conforme (best-effort).
+    if (r.verdict === 'non_conforme') {
+      service.get(req.params.id).then((d) => notify.analysesNonConformes(d, actorId)).catch(() => {});
+    }
   } catch (e) { next(e); }
 });
 
