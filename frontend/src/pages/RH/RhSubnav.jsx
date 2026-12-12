@@ -25,6 +25,7 @@ export default function RhSubnav() {
       { to: '/rh/toutes', label: t('rh.nav.all'), visible: canSeeAllRh(user) },
     ] },
     { key: 'temps', label: t('rh.grp.temps'), items: [
+      { to: '/rh/pointage/recap', label: t('rh.nav.pointageRecap'), visible: canSeeAllRh(user) },
       { to: '/rh/pointage/import', label: t('rh.nav.pointageImport'), visible: canSeeAllRh(user) },
       { to: '/rh/pointage/liste', label: t('rh.nav.pointageList'), visible: canSeeAllRh(user) },
       { to: '/rh/pointage/rapprochement', label: t('rh.nav.pointageMap'), visible: canSeeAllRh(user) },

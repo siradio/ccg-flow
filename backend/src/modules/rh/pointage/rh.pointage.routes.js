@@ -8,6 +8,13 @@ const { isSuperAdmin } = require('../../../middleware/permissions');
 const { httpError } = require('../../../utils/httpError');
 const { parse } = require('./rh.pointage.parse');
 const { computeRetenues, DEFAULTS } = require('./rh.pointage.calc');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY } = require('../../../utils/pdf');
+
+const fmtH = (min) => {
+  if (min == null) return '—';
+  const h = Math.floor(min / 60);
+  return `${h}h${String(min % 60).padStart(2, '0')}`;
+};
 
 const router = express.Router();
 router.use(requireAuth);
@@ -339,6 +346,86 @@ router.put('/:id/correction', guard, async (req, res, next) => {
       [check_in, check_out, observation, retenues, req.user.id, id]
     );
     res.json(updated);
+  } catch (e) { next(e); }
+});
+
+// ── Restitution : récap mensuel par employé ───────────────────────────────────
+
+// Agrège les pointages rapprochés par employé sur une période.
+async function recapData({ date_from, date_to, entity_id }) {
+  const cond = ['p.employee_id IS NOT NULL'];
+  const params = [];
+  if (date_from) { params.push(date_from); cond.push(`p.date_jour >= $${params.length}`); }
+  if (date_to) { params.push(date_to); cond.push(`p.date_jour <= $${params.length}`); }
+  if (entity_id) { params.push(Number(entity_id)); cond.push(`e.entity_id = $${params.length}`); }
+  const where = `WHERE ${cond.join(' AND ')}`;
+  const lignes = await all(
+    `SELECT e.id, e.matricule, e.nom, e.prenom, e.departement,
+            COUNT(*) FILTER (WHERE COALESCE(p.heures_retenues_min,0) > 0)          AS jours,
+            COALESCE(SUM(p.heures_retenues_min), 0)                                AS total_retenues_min,
+            COALESCE(SUM(p.worked_min), 0)                                         AS total_worked_min,
+            COALESCE(SUM(p.late_min), 0)                                           AS total_retard_min,
+            COUNT(*) FILTER (WHERE p.statut = 'incomplet')                         AS incomplets,
+            COUNT(*) FILTER (WHERE p.statut = 'corrige')                           AS corriges
+       FROM rh_pointages p
+       JOIN employees e ON e.id = p.employee_id
+       ${where}
+      GROUP BY e.id, e.matricule, e.nom, e.prenom, e.departement
+      ORDER BY e.nom, e.prenom`,
+    params
+  );
+  // Compteur de pointages non rapprochés (hors période employé) pour alerte.
+  const condNr = ['p.employee_id IS NULL'];
+  const pNr = [];
+  if (date_from) { pNr.push(date_from); condNr.push(`p.date_jour >= $${pNr.length}`); }
+  if (date_to) { pNr.push(date_to); condNr.push(`p.date_jour <= $${pNr.length}`); }
+  const nr = await one(`SELECT COUNT(*)::int AS n FROM rh_pointages p WHERE ${condNr.join(' AND ')}`, pNr);
+  return { lignes, non_rapproches: nr ? nr.n : 0 };
+}
+
+router.get('/recap', guard, async (req, res, next) => {
+  try {
+    const { date_from, date_to, entity_id } = req.query;
+    res.json(await recapData({ date_from, date_to, entity_id }));
+  } catch (e) { next(e); }
+});
+
+// Export PDF du récap (français, en-tête CCG).
+router.get('/recap/pdf', guard, async (req, res, next) => {
+  try {
+    const { date_from, date_to, entity_id } = req.query;
+    const { lignes, non_rapproches } = await recapData({ date_from, date_to, entity_id });
+    const periode = `${date_from || '…'} au ${date_to || '…'}`;
+    const totalRet = lignes.reduce((a, l) => a + Number(l.total_retenues_min || 0), 0);
+
+    const buf = await renderPdf((doc) => {
+      renderLetterhead(doc, 'Récapitulatif des heures', null);
+      doc.fontSize(13).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Récapitulatif des heures travaillées');
+      doc.fontSize(10).font('Helvetica').fillColor('black');
+      doc.text(`Période : ${periode}`);
+      doc.text(`Employés : ${lignes.length}     Total retenu : ${fmtH(totalRet)}`);
+      if (non_rapproches > 0) doc.fillColor('#b45309').text(`${non_rapproches} pointage(s) non rapproché(s) sur la période (badge non attribué).`).fillColor('black');
+      doc.moveDown(0.8);
+      simpleTable(doc, [
+        { key: 'emp', label: 'Employé', width: 150 },
+        { key: 'dept', label: 'Département', width: 95 },
+        { key: 'jours', label: 'Jours', width: 45, align: 'right' },
+        { key: 'ret', label: 'Heures retenues', width: 90, align: 'right' },
+        { key: 'inc', label: 'Incompl.', width: 55, align: 'right' },
+        { key: 'cor', label: 'Corrigés', width: 55, align: 'right' },
+      ], lignes.map(l => ({
+        emp: `${l.nom} ${l.prenom}${l.matricule ? ` (${l.matricule})` : ''}`,
+        dept: l.departement || '—',
+        jours: l.jours,
+        ret: fmtH(Number(l.total_retenues_min)),
+        inc: l.incomplets,
+        cor: l.corriges,
+      })));
+    }, { footerNote: 'Récapitulatif des heures — généré automatiquement' });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="recap-heures-${(date_from || '').replace(/-/g, '')}-${(date_to || '').replace(/-/g, '')}.pdf"`);
+    res.send(buf);
   } catch (e) { next(e); }
 });
 

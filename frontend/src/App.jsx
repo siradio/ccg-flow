@@ -50,6 +50,7 @@ import RhPointageMapping from './pages/RH/RhPointageMapping';
 import RhPointageImport from './pages/RH/RhPointageImport';
 import RhPointages from './pages/RH/RhPointages';
 import RhPointageParams from './pages/RH/RhPointageParams';
+import RhPointageRecap from './pages/RH/RhPointageRecap';
 import Competences from './pages/RH/Competences';
 import Modeles from './pages/RH/Modeles';
 import ModeleForm from './pages/RH/ModeleForm';
@@ -212,6 +213,7 @@ export default function App() {
         <Route path="rh/a-valider" element={<RequireRh><AValider /></RequireRh>} />
         <Route path="rh/toutes" element={<RequireRh><ToutesDemandes /></RequireRh>} />
         <Route path="rh/parametres" element={<RequireRh><RhParametres /></RequireRh>} />
+        <Route path="rh/pointage/recap" element={<RequireRh><RhPointageRecap /></RequireRh>} />
         <Route path="rh/pointage/import" element={<RequireRh><RhPointageImport /></RequireRh>} />
         <Route path="rh/pointage/liste" element={<RequireRh><RhPointages /></RequireRh>} />
         <Route path="rh/pointage/rapprochement" element={<RequireRh><RhPointageMapping /></RequireRh>} />
