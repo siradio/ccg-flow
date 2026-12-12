@@ -75,8 +75,8 @@ export default function QhseMpemReferentiels() {
       <QhseSubnav />
       <h1 className="page-title">Contrôle MP/EM — Référentiels &amp; plans de contrôle</h1>
       <p className="muted" style={{ marginTop: -6, marginBottom: 14 }}>
-        Fondations du module (Lot 0). Les plans de contrôle détaillés par article et les circuits de
-        qualification (volet A) et de contrôle à réception (volet B) seront ajoutés aux prochains lots.
+        Articles, méthodes, unités, criticité et plans de contrôle par article. Ces référentiels
+        alimentent la qualification des fournisseurs (volet A) et le contrôle à réception (volet B).
       </p>
       <div className="form-inline" style={{ marginBottom: 14, gap: 8 }}>
         {TAB_ORDER.map(([k, label]) => (
