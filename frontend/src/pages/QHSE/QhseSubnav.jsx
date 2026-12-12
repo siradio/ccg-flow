@@ -8,6 +8,7 @@ import GroupedSubnav from '../../components/GroupedSubnav';
 const GROUPS = [
   { key: 'pilotage', labelKey: 'qhse.grp.pilotage', color: '#6366f1', items: [
     { to: '/qhse/tableau-de-bord', sub: 'qhse.dashboard', key: 'qhse.nav.dashboard', end: true },
+    { to: '/qhse/mpem/tableau-de-bord', sub: 'qhse.mpem_dashboard', key: 'qhse.nav.mpemDash' },
   ] },
   { key: 'pf', labelKey: 'qhse.grp.pf', color: '#0f766e', items: [
     { to: '/qhse/analyses', sub: 'qhse.labo', key: 'qhse.nav.analyses' },
@@ -17,7 +18,6 @@ const GROUPS = [
     { to: '/qhse/expeditions', sub: 'qhse.expeditions', key: 'qhse.nav.expeditions' },
   ] },
   { key: 'mpem', labelKey: 'qhse.grp.mpem', color: '#3b6d11', items: [
-    { to: '/qhse/mpem/tableau-de-bord', sub: 'qhse.mpem_dashboard', key: 'qhse.nav.mpemDash' },
     { to: '/qhse/mpem', sub: 'qhse.mpem_ref', key: 'qhse.nav.mpem', end: true },
     { to: '/qhse/mpem/qualif', sub: 'qhse.mpem_qualif', key: 'qhse.nav.mpemQualif' },
     { to: '/qhse/mpem/reception', sub: 'qhse.mpem_reception', key: 'qhse.nav.mpemReception' },
