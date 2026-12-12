@@ -163,6 +163,28 @@ export default function QhseDashboard() {
         <Tile label={t('qhse.dash.tg')} value={d.sstIndicateurs?.tg ?? '—'} hint={`TG ${d.sstIndicateurs?.annee ?? ''}`} tone={(d.sstIndicateurs?.tg ?? 0) > 1 ? 'bad' : null} />
       </div>
 
+      {/* Contrôle MP/EM (matières premières & emballages) — résumé, comme le produit fini */}
+      {d.mpem && (() => {
+        const m = d.mpem; const tConfM = m.taux_conformite;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 4, marginBottom: 8, gap: 12, flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0 }}>{t('qhse.dash.mpemTitre')}</h3>
+              <Link to="/qhse/mpem/tableau-de-bord" style={{ fontSize: 12.5, fontWeight: 600, textDecoration: 'none', color: '#0e7490' }}>{t('qhse.dash.mpemOpen')}</Link>
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+              <Tile label={t('qhse.dash.mpemDossiersEnCours')} value={m.dossiers?.en_cours ?? 0} tone={(m.dossiers?.en_cours ?? 0) > 0 ? 'warn' : null} />
+              <Tile label={t('qhse.dash.mpemQualifies')} value={m.dossiers?.qualifies ?? 0} tone="good" />
+              <Tile label={t('qhse.dash.mpemReceptions')} value={m.receptions?.total ?? 0} />
+              <Tile label={t('qhse.dash.mpemLotsLiberes')} value={m.lots?.liberes ?? 0} tone="good" />
+              <Tile label={t('qhse.dash.mpemLotsBloques')} value={(m.lots?.bloques ?? 0) + (m.lots?.rejetes ?? 0)} tone={((m.lots?.bloques ?? 0) + (m.lots?.rejetes ?? 0)) > 0 ? 'bad' : 'good'} />
+              <Tile label={t('qhse.dash.mpemTauxConf')} value={tConfM == null ? '—' : `${tConfM}%`}
+                tone={tConfM == null ? null : tConfM >= 90 ? 'good' : tConfM >= 70 ? 'warn' : 'bad'} />
+            </div>
+          </>
+        );
+      })()}
+
       {/* Hygiène (inspections) */}
       <h3 style={{ marginTop: 4, marginBottom: 8 }}>{t('qhse.dash.hygiene')}</h3>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>

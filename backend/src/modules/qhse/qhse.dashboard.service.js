@@ -7,6 +7,7 @@
 //    période ; les métriques d'ÉTAT (ouvertes, en retard, à vérifier…) ignorent la période mais
 //    respectent entité + BU. Entité et BU s'appliquent partout où les colonnes existent.
 const { all, one } = require('../../db');
+const mpemDashboard = require('./qhse.mpem.dashboard.service');
 
 // Construit le fragment WHERE + params pour une requête mono-table (alias optionnel).
 //  opts.date   = true → ajoute la période (created_at).
@@ -275,6 +276,17 @@ async function getDashboard(filters = {}) {
                           date_trunc('month', CURRENT_DATE), interval '1 month') AS m
      ORDER BY m`, scope.params);
 
+  // ── Contrôle MP/EM (matières premières & emballages) — mêmes chiffres que le tableau MP/EM
+  // dédié, calculés avec les mêmes filtres (réutilise le service MP/EM). Best-effort : si le
+  // module n'est pas disponible, on n'empêche pas le reste du tableau de bord de se charger.
+  let mpem = null;
+  try {
+    mpem = await mpemDashboard.stats({
+      date_from: filters.from, date_to: filters.to,
+      entity_id: filters.entityId, business_unit_id: filters.businessUnitId,
+    });
+  } catch (e) { console.error('[qhse.dashboard] MP/EM indisponible:', e.message); }
+
   return {
     filters: {
       from: filters.from || null, to: filters.to || null,
@@ -282,7 +294,7 @@ async function getDashboard(filters = {}) {
     },
     analyses, production, expeditions, nc, capaRetard, ncOuvertes, lots, hygiene, tendance,
     complaints, audits, metrologie, sstRisks, sstAccidents, sstIndicateurs, documents, actions,
-    equipementsAVerifier, actionsRetard, documentsAReviser,
+    equipementsAVerifier, actionsRetard, documentsAReviser, mpem,
   };
 }
 

@@ -132,7 +132,13 @@ router.get('/dashboard', requireSubModule('direction'), async (req, res, next) =
         (SELECT COUNT(*) FROM stock_lots WHERE statut_qualite = 'bloque')::int AS lots_bloques,
         (SELECT COUNT(*) FROM qhse_complaints WHERE statut <> 'cloturee')::int AS reclamations_ouvertes,
         (SELECT COUNT(*) FROM qhse_supplier_complaints WHERE statut <> 'cloturee')::int AS reclamations_fourn_ouvertes,
-        (SELECT COUNT(*) FROM qhse_actions WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE)::int AS actions_retard`);
+        (SELECT COUNT(*) FROM qhse_actions WHERE statut IN ('a_faire', 'en_cours') AND echeance IS NOT NULL AND echeance < CURRENT_DATE)::int AS actions_retard,
+        -- Contrôle MP/EM (matières premières & emballages)
+        (SELECT COUNT(*) FROM qhse_mpem_dossiers WHERE statut NOT IN ('qualifie','qualifie_reserve','refuse','cloture'))::int AS mpem_dossiers_en_cours,
+        (SELECT COUNT(*) FROM qhse_mpem_receptions WHERE date_reception >= date_trunc('month', CURRENT_DATE))::int AS mpem_receptions_mois,
+        (SELECT COUNT(*) FILTER (WHERE conformite = 'conforme') FROM qhse_mpem_reception_lots)::int AS mpem_lots_conformes,
+        (SELECT COUNT(*) FILTER (WHERE conformite = 'non_conforme') FROM qhse_mpem_reception_lots)::int AS mpem_lots_nc,
+        (SELECT COUNT(*) FROM qhse_mpem_reception_lots WHERE statut_lot IN ('bloque','rejete'))::int AS mpem_lots_bloques`);
 
     res.json({
       rh: { ...rhTotals, parBu: rhParBu },
