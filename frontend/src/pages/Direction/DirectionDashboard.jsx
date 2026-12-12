@@ -352,6 +352,9 @@ export default function DirectionDashboard() {
       const q = d.qhse || {};
       const tauxConf = (q.analyses_conformes + q.analyses_nc) > 0
         ? Math.round((q.analyses_conformes / (q.analyses_conformes + q.analyses_nc)) * 100) : null;
+      // Contrôle MP/EM (matières premières & emballages) — taux de conformité à réception.
+      const tauxConfM = (q.mpem_lots_conformes + q.mpem_lots_nc) > 0
+        ? Math.round((q.mpem_lots_conformes / (q.mpem_lots_conformes + q.mpem_lots_nc)) * 100) : null;
       return (
         <ModuleCard key="qhse" title={t('cockpit.rub.qhse')} accent="#0d9488">
           <StatRow items={[
@@ -373,6 +376,16 @@ export default function DirectionDashboard() {
               <span style={{ color: 'var(--color-text-muted)' }}>{t('cockpit.qhse.actionsRetard')}</span>
               <strong style={{ color: (q.actions_retard || 0) > 0 ? '#b91c1c' : 'inherit' }}>{nf(q.actions_retard || 0)}</strong>
             </div>
+          </div>
+          {/* Contrôle MP/EM (matières premières & emballages) — comme le produit fini */}
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--color-border, #e5e7eb)' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--color-text-muted)', marginBottom: 6 }}>{t('cockpit.qhse.mpemTitre')}</div>
+            <StatRow items={[
+              { label: t('cockpit.qhse.mpemReceptions'), value: nf(q.mpem_receptions_mois || 0), color: '#0e7490' },
+              { label: t('cockpit.qhse.mpemTauxConf'), value: tauxConfM == null ? '—' : `${tauxConfM}%`, color: tauxConfM == null ? undefined : tauxConfM >= 90 ? '#15803d' : tauxConfM >= 70 ? '#b45309' : '#b91c1c' },
+              { label: t('cockpit.qhse.mpemEnCours'), value: nf(q.mpem_dossiers_en_cours || 0), color: (q.mpem_dossiers_en_cours || 0) > 0 ? '#b45309' : '#15803d' },
+              { label: t('cockpit.qhse.mpemLotsBloques'), value: nf(q.mpem_lots_bloques || 0), color: (q.mpem_lots_bloques || 0) > 0 ? '#b91c1c' : '#15803d' },
+            ]} />
           </div>
         </ModuleCard>
       );

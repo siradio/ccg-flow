@@ -45,6 +45,23 @@ async function notifyRoleOnEntity(entityId, roleCode, type, message, lien) {
   }
 }
 
+// Notifie tous les utilisateurs actifs détenant un sous-module donné (user_sub_module_access),
+// quel que soit leur niveau. Les super_admin ne sont pas inclus (pas d'octroi explicite ; même
+// logique que notifyRoleOnEntity, pour éviter de les noyer sous les alertes de chaque module).
+// opts.exceptUserId : ne pas notifier l'auteur de l'action qui déclenche l'alerte.
+async function notifySubModule(subModuleKey, type, message, lien, { exceptUserId } = {}) {
+  const holders = await all(
+    `SELECT DISTINCT u.id FROM users u
+       JOIN user_sub_module_access a ON a.user_id = u.id
+      WHERE u.actif = true AND a.sub_module_key = $1
+        ${exceptUserId ? 'AND u.id <> $2' : ''}`,
+    exceptUserId ? [subModuleKey, exceptUserId] : [subModuleKey]
+  );
+  for (const h of holders) {
+    await notify(h.id, type, message, lien);
+  }
+}
+
 async function listForUser(userId, unreadOnly) {
   if (unreadOnly) {
     return all('SELECT * FROM notifications WHERE user_id = $1 AND lu = false ORDER BY created_at DESC', [userId]);
@@ -56,4 +73,4 @@ async function markRead(userId, notifId) {
   await run('UPDATE notifications SET lu = true WHERE id = $1 AND user_id = $2', [notifId, userId]);
 }
 
-module.exports = { notify, notifyRoleOnEntity, listForUser, markRead };
+module.exports = { notify, notifyRoleOnEntity, notifySubModule, listForUser, markRead };
