@@ -119,6 +119,7 @@ import QhseMpemQualif from './pages/QHSE/QhseMpemQualif';
 import QhseMpemQualifDetail from './pages/QHSE/QhseMpemQualifDetail';
 import QhseMpemReception from './pages/QHSE/QhseMpemReception';
 import QhseMpemReceptionDetail from './pages/QHSE/QhseMpemReceptionDetail';
+import QhseMpemDashboard from './pages/QHSE/QhseMpemDashboard';
 import QhseAnalyses from './pages/QHSE/QhseAnalyses';
 import QhseSampleDetail from './pages/QHSE/QhseSampleDetail';
 import QhseAnalyseDetail from './pages/QHSE/QhseAnalyseDetail';
@@ -275,6 +276,7 @@ export default function App() {
         <Route path="qhse/mpem/qualif/:id" element={<RequireModule subModule="qhse.mpem_qualif"><QhseMpemQualifDetail /></RequireModule>} />
         <Route path="qhse/mpem/reception" element={<RequireModule subModule="qhse.mpem_reception"><QhseMpemReception /></RequireModule>} />
         <Route path="qhse/mpem/reception/:id" element={<RequireModule subModule="qhse.mpem_reception"><QhseMpemReceptionDetail /></RequireModule>} />
+        <Route path="qhse/mpem/tableau-de-bord" element={<RequireModule subModule="qhse.mpem_dashboard"><QhseMpemDashboard /></RequireModule>} />
         <Route path="qhse/analyses" element={<RequireModule subModule="qhse.labo"><QhseAnalyses /></RequireModule>} />
         <Route path="qhse/analyses/echantillon/:id" element={<RequireModule subModule="qhse.labo"><QhseSampleDetail /></RequireModule>} />
         <Route path="qhse/analyses/:id" element={<RequireModule subModule="qhse.labo"><QhseAnalyseDetail /></RequireModule>} />

@@ -27,6 +27,7 @@ const TABS = [
   { to: '/qhse/documents', sub: 'qhse.documents', key: 'qhse.nav.documents', c: '#3b82f6' },
   { to: '/qhse/actions', sub: 'qhse.actions', key: 'qhse.nav.actions', c: '#a855f7' },
   { to: '/qhse/referentiels', sub: 'qhse.referentiels', key: 'qhse.nav.referentiels', c: '#64748b' },
+  { to: '/qhse/mpem/tableau-de-bord', sub: 'qhse.mpem_dashboard', key: 'qhse.nav.mpemDash', c: '#0e7490' },
   { to: '/qhse/mpem', sub: 'qhse.mpem_ref', key: 'qhse.nav.mpem', c: '#0f766e' },
   { to: '/qhse/mpem/qualif', sub: 'qhse.mpem_qualif', key: 'qhse.nav.mpemQualif', c: '#0d9488' },
   { to: '/qhse/mpem/reception', sub: 'qhse.mpem_reception', key: 'qhse.nav.mpemReception', c: '#0891b2' },

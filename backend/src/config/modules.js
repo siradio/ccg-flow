@@ -134,6 +134,7 @@ const MODULES = [
       { key: 'qhse.mpem_ref', label: 'Contrôle MP/EM — référentiels & plans de contrôle' },
       { key: 'qhse.mpem_qualif', label: 'Contrôle MP/EM — qualification fournisseurs (volet A)' },
       { key: 'qhse.mpem_reception', label: 'Contrôle MP/EM — contrôle à réception (volet B)' },
+      { key: 'qhse.mpem_dashboard', label: 'Contrôle MP/EM — tableau de bord' },
     ],
   },
   { key: 'liens', label: 'Liens utiles', subModules: [] },
