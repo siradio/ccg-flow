@@ -34,12 +34,50 @@ export const DECISIONS = [
 ];
 export const DECISION_LBL = Object.fromEntries(DECISIONS);
 
-export function StatutBadge({ statut }) {
-  const c = STATUT_COLOR[statut] || '#6b7280';
+// ── Volet B — réceptions & lots ───────────────────────────────────────────────
+export const REC_STATUTS = [
+  ['enregistree', 'Enregistrée', '#0891b2'],
+  ['en_controle', 'En contrôle', '#d97706'],
+  ['cloturee', 'Clôturée', '#334155'],
+];
+export const LOT_STATUTS = {
+  reception_enregistree: ['Réception enregistrée', '#6b7280'],
+  en_attente_controle: ['En attente de contrôle', '#d97706'],
+  controle_en_cours: ['Contrôle en cours', '#2563eb'],
+  bloque: ['Bloqué / en attente', '#d97706'],
+  libere: ['Libéré', '#16a34a'],
+  rejete: ['Rejeté', '#dc2626'],
+  derogation: ['Accepté sous dérogation', '#65a30d'],
+};
+export const LOT_DECISIONS = [
+  ['libere', 'Libéré / accepté'],
+  ['bloque', 'Bloqué / en attente'],
+  ['rejete', 'Rejeté'],
+  ['derogation', 'Accepté sous dérogation'],
+];
+export const CONF = {
+  conforme: ['Conforme', '#16a34a'], non_conforme: ['Non conforme', '#dc2626'], a_verifier: ['À vérifier', '#d97706'],
+};
+
+function Pill({ label, color }) {
   return (
     <span style={{
       display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 12,
-      fontWeight: 600, color: '#fff', background: c, whiteSpace: 'nowrap',
-    }}>{STATUT_LBL[statut] || statut}</span>
+      fontWeight: 600, color: '#fff', background: color, whiteSpace: 'nowrap',
+    }}>{label}</span>
   );
+}
+
+export function StatutBadge({ statut }) {
+  return <Pill label={STATUT_LBL[statut] || statut} color={STATUT_COLOR[statut] || '#6b7280'} />;
+}
+
+export function LotStatutBadge({ statut }) {
+  const [lbl, c] = LOT_STATUTS[statut] || [statut, '#6b7280'];
+  return <Pill label={lbl} color={c} />;
+}
+
+export function ConfBadge({ v }) {
+  const [lbl, c] = CONF[v] || ['—', '#9ca3af'];
+  return <span style={{ color: c, fontWeight: 600, fontSize: 12 }}>{lbl}</span>;
 }

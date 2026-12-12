@@ -29,6 +29,7 @@ const TABS = [
   { to: '/qhse/referentiels', sub: 'qhse.referentiels', key: 'qhse.nav.referentiels', c: '#64748b' },
   { to: '/qhse/mpem', sub: 'qhse.mpem_ref', key: 'qhse.nav.mpem', c: '#0f766e' },
   { to: '/qhse/mpem/qualif', sub: 'qhse.mpem_qualif', key: 'qhse.nav.mpemQualif', c: '#0d9488' },
+  { to: '/qhse/mpem/reception', sub: 'qhse.mpem_reception', key: 'qhse.nav.mpemReception', c: '#0891b2' },
 ];
 
 // Accès à un onglet : sous-module principal OU, le cas échéant, sous-module alternatif (onglet

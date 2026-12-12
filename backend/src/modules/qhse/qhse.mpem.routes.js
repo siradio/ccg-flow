@@ -29,5 +29,6 @@ router.use('/articles', simpleCrudRouter({
 
 router.use('/specs', require('./qhse.mpem.specs.routes'));
 router.use('/dossiers', require('./qhse.mpem.dossiers.routes'));
+router.use('/receptions', require('./qhse.mpem.receptions.routes'));
 
 module.exports = router;
