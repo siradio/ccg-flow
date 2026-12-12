@@ -4,6 +4,7 @@ import client from '../../api/client';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import ReferentialPage from '../Referentials/ReferentialPage';
 import QhseSubnav from './QhseSubnav';
+import MpemSpecEditor from './MpemSpecEditor';
 
 // Module QHSE — Contrôle & analyse des MP/EM (Lot 0 : référentiels).
 // Réutilise la page CRUD générique (ReferentialPage) sur /api/qhse/mpem/*.
@@ -65,8 +66,8 @@ export default function QhseMpemReferentiels() {
 
   const current = TABS[tab];
   const TAB_ORDER = [
-    ['articles', 'Articles MP/EM'], ['methodes', "Méthodes d'essai"],
-    ['unites', 'Unités'], ['criticite', 'Criticité'],
+    ['articles', 'Articles MP/EM'], ['plans', 'Plans de contrôle'],
+    ['methodes', "Méthodes d'essai"], ['unites', 'Unités'], ['criticite', 'Criticité'],
   ];
 
   return (
@@ -83,15 +84,19 @@ export default function QhseMpemReferentiels() {
             className={`btn btn-sm ${tab === k ? 'btn-primary' : 'btn-secondary'}`}>{label}</button>
         ))}
       </div>
-      <ReferentialPage
-        key={tab}
-        title={current.title}
-        endpoint={current.endpoint}
-        fields={current.fields}
-        lists={lists}
-        canAdd={canAdd}
-        canEdit={canEdit}
-      />
+      {tab === 'plans' ? (
+        <MpemSpecEditor canAdd={canAdd} canEdit={canEdit} />
+      ) : (
+        <ReferentialPage
+          key={tab}
+          title={current.title}
+          endpoint={current.endpoint}
+          fields={current.fields}
+          lists={lists}
+          canAdd={canAdd}
+          canEdit={canEdit}
+        />
+      )}
     </div>
   );
 }
