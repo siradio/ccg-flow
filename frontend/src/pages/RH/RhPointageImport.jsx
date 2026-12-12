@@ -106,6 +106,7 @@ export default function RhPointageImport() {
               <thead>
                 <tr>
                   <th>{t('rh.pointage.colEmp')}</th>
+                  <th>{t('rh.pointage.colDept')}</th>
                   <th>{t('rh.pointage.colDate')}</th>
                   <th>{t('rh.pointage.colIn')}</th>
                   <th>{t('rh.pointage.colOut')}</th>
@@ -117,6 +118,7 @@ export default function RhPointageImport() {
                 {apercu.lignes.slice(0, 300).map((l, i) => (
                   <tr key={i}>
                     <td>{l.employee ? `${l.employee.nom} ${l.employee.prenom}` : <span>{l.nom_pointeuse || `${t('rh.pointage.badge')} ${l.badge_pointeuse}`}</span>}</td>
+                    <td>{l.departement || '—'}</td>
                     <td>{l.date_jour}</td>
                     <td>{l.check_in || '—'}</td>
                     <td>{l.check_out || '—'}</td>

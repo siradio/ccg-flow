@@ -184,12 +184,13 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
         const retenues = computeRetenues(l, calcParams);
         await tx.run(
           `INSERT INTO rh_pointages
-             (import_id, badge_pointeuse, nom_pointeuse, employee_id, date_jour, check_in, check_out,
+             (import_id, badge_pointeuse, nom_pointeuse, departement_pointeuse, employee_id, date_jour, check_in, check_out,
               attended_min, worked_min, break_min, late_min, early_min, heures_retenues_min, statut, source_ligne)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
+           VALUES ($1,$2,$3,$16,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
            ON CONFLICT (badge_pointeuse, date_jour) DO UPDATE SET
              import_id = EXCLUDED.import_id,
              nom_pointeuse = EXCLUDED.nom_pointeuse,
+             departement_pointeuse = EXCLUDED.departement_pointeuse,
              employee_id = EXCLUDED.employee_id,
              check_in = EXCLUDED.check_in,
              check_out = EXCLUDED.check_out,
@@ -206,7 +207,7 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
               OR rh_pointages.check_out IS NULL`,
           [imp.id, l.badge_pointeuse, l.nom_pointeuse, l.employee ? l.employee.id : null, l.date_jour,
            l.check_in, l.check_out, l.attended_min, l.worked_min, l.break_min, l.late_min, l.early_min,
-           retenues, l.statut, src]
+           retenues, l.statut, src, l.departement]
         );
         inserts++;
       }
@@ -246,6 +247,7 @@ router.get('/', guard, async (req, res, next) => {
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const rows = await all(
       `SELECT p.id, p.badge_pointeuse, p.nom_pointeuse, p.employee_id,
+              COALESCE(e.departement, p.departement_pointeuse) AS departement,
               to_char(p.date_jour, 'YYYY-MM-DD') AS date_jour,
               p.check_in, p.check_out, p.worked_min, p.attended_min, p.break_min,
               p.late_min, p.early_min, p.heures_retenues_min, p.heures_manuelles,
@@ -398,7 +400,8 @@ async function recapData({ date_from, date_to, entity_id }) {
   const lignes = await all(
     `SELECT COALESCE(e.id::text, 'b' || p.badge_pointeuse)            AS cle,
             MAX(e.id)                                                  AS employee_id,
-            e.matricule, e.nom, e.prenom, e.departement,
+            e.matricule, e.nom, e.prenom,
+            COALESCE(e.departement, MAX(p.departement_pointeuse))      AS departement,
             MAX(p.nom_pointeuse)                                       AS nom_pointeuse,
             MIN(p.badge_pointeuse)                                     AS badge,
             COUNT(*) FILTER (WHERE COALESCE(p.heures_retenues_min,0) > 0) AS jours,

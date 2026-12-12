@@ -59,6 +59,7 @@ function parse(csvText) {
 
     const badge = first;
     const nom = col(r, 'name');
+    const dep = (col(r, 'department') || '').trim();
     const date_jour = col(r, 'date').trim();
     if (!isDate(date_jour)) { noise++; continue; }
     const check_in = toTime(col(r, 'check-in'));
@@ -69,6 +70,7 @@ function parse(csvText) {
     records.push({
       badge_pointeuse: badge,
       nom_pointeuse: nom || null,
+      departement: dep || null,
       date_jour,
       check_in,
       check_out,

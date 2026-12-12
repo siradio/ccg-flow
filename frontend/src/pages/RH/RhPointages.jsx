@@ -3,7 +3,7 @@ import client from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
 import RhSubnav, { canSeeAllRh } from './RhSubnav';
 import { useAuth } from '../../auth/AuthContext';
-import { fmtMin } from './pointageUtils';
+import { fmtMin, fmtMinRaw } from './pointageUtils';
 
 const MUTED = { color: 'var(--color-text-muted)' };
 
@@ -85,10 +85,15 @@ export default function RhPointages() {
             <thead>
               <tr>
                 <th>{t('rh.pointage.colEmp')}</th>
+                <th>{t('rh.pointage.colDept')}</th>
                 <th>{t('rh.pointage.colDate')}</th>
                 <th>{t('rh.pointage.colIn')}</th>
                 <th>{t('rh.pointage.colOut')}</th>
+                <th>{t('rh.pointage.colLate')}</th>
+                <th>{t('rh.pointage.colEarly')}</th>
+                <th>{t('rh.pointage.colAttended')}</th>
                 <th>{t('rh.pointage.colWorked')}</th>
+                <th>{t('rh.pointage.colBreak')}</th>
                 <th>{t('rh.pointage.colRetenues')}</th>
                 <th>{t('rh.pointage.colStatus')}</th>
                 <th></th>
@@ -102,16 +107,21 @@ export default function RhPointages() {
                       ? <><strong>{r.nom} {r.prenom}</strong>{r.matricule && <div style={{ ...MUTED, fontSize: 12 }}>{r.matricule}</div>}</>
                       : <><strong>{r.nom_pointeuse || '—'}</strong><div style={{ ...MUTED, fontSize: 12 }}>{t('rh.pointage.badge')} {r.badge_pointeuse}</div></>}
                   </td>
+                  <td>{r.departement || '—'}</td>
                   <td>{r.date_jour}</td>
                   <td>{r.check_in || '—'}</td>
                   <td>{r.check_out || '—'}</td>
+                  <td className="num">{fmtMinRaw(r.late_min)}</td>
+                  <td className="num">{fmtMinRaw(r.early_min)}</td>
+                  <td className="num">{fmtMin(r.attended_min)}</td>
                   <td className="num">{fmtMin(r.worked_min)}</td>
+                  <td className="num">{fmtMinRaw(r.break_min)}</td>
                   <td className="num"><strong>{fmtMin(r.heures_retenues_min)}</strong>{r.heures_manuelles && <span title={t('rh.pointage.manual')}> ✎</span>}</td>
                   <td><StatutBadge statut={r.statut} t={t} /></td>
                   <td><button className="btn btn-sm btn-secondary" onClick={() => setEdit(r)}>{t('rh.pointage.edit')}</button></td>
                 </tr>
               ))}
-              {!loading && filtered.length === 0 && <tr><td className="empty-row" colSpan={8}>{t('rh.pointage.noData')}</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td className="empty-row" colSpan={13}>{t('rh.pointage.noData')}</td></tr>}
             </tbody>
           </table>
         </div>
