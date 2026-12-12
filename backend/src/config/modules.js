@@ -132,6 +132,7 @@ const MODULES = [
       { key: 'qhse.actions', label: "Plan d'actions QHSE (registre transverse)" },
       { key: 'qhse.referentiels', label: 'Référentiels QHSE (analyses, paramètres, milieux, germes)' },
       { key: 'qhse.mpem_ref', label: 'Contrôle MP/EM — référentiels & plans de contrôle' },
+      { key: 'qhse.mpem_qualif', label: 'Contrôle MP/EM — qualification fournisseurs (volet A)' },
     ],
   },
   { key: 'liens', label: 'Liens utiles', subModules: [] },

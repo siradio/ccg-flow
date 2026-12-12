@@ -115,6 +115,8 @@ import Signature from './pages/Outils/Signature';
 import QhseHome from './pages/QHSE/QhseHome';
 import QhseReferentiels from './pages/QHSE/QhseReferentiels';
 import QhseMpemReferentiels from './pages/QHSE/QhseMpemReferentiels';
+import QhseMpemQualif from './pages/QHSE/QhseMpemQualif';
+import QhseMpemQualifDetail from './pages/QHSE/QhseMpemQualifDetail';
 import QhseAnalyses from './pages/QHSE/QhseAnalyses';
 import QhseSampleDetail from './pages/QHSE/QhseSampleDetail';
 import QhseAnalyseDetail from './pages/QHSE/QhseAnalyseDetail';
@@ -267,6 +269,8 @@ export default function App() {
         <Route path="qhse" element={<RequireModule subModule={QHSE_ANY}><QhseHome /></RequireModule>} />
         <Route path="qhse/referentiels" element={<RequireModule subModule="qhse.referentiels"><QhseReferentiels /></RequireModule>} />
         <Route path="qhse/mpem" element={<RequireModule subModule="qhse.mpem_ref"><QhseMpemReferentiels /></RequireModule>} />
+        <Route path="qhse/mpem/qualif" element={<RequireModule subModule="qhse.mpem_qualif"><QhseMpemQualif /></RequireModule>} />
+        <Route path="qhse/mpem/qualif/:id" element={<RequireModule subModule="qhse.mpem_qualif"><QhseMpemQualifDetail /></RequireModule>} />
         <Route path="qhse/analyses" element={<RequireModule subModule="qhse.labo"><QhseAnalyses /></RequireModule>} />
         <Route path="qhse/analyses/echantillon/:id" element={<RequireModule subModule="qhse.labo"><QhseSampleDetail /></RequireModule>} />
         <Route path="qhse/analyses/:id" element={<RequireModule subModule="qhse.labo"><QhseAnalyseDetail /></RequireModule>} />
