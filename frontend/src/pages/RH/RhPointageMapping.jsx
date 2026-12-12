@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import client from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
-import { canSeeAllRh } from './RhSubnav';
+import RhSubnav, { canSeeAllRh } from './RhSubnav';
 import { useAuth } from '../../auth/AuthContext';
 
 const MUTED = { color: 'var(--color-text-muted)' };
@@ -58,6 +58,7 @@ export default function RhPointageMapping() {
 
   return (
     <div>
+      <RhSubnav />
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 className="page-title" style={{ margin: 0 }}>{t('rh.pointage.mapTitle')}</h1>

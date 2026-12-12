@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import client from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
-import { canSeeAllRh } from './RhSubnav';
+import RhSubnav, { canSeeAllRh } from './RhSubnav';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtMin } from './pointageUtils';
 
@@ -46,6 +46,7 @@ export default function RhPointages() {
 
   return (
     <div>
+      <RhSubnav />
       <div className="page-header">
         <h1 className="page-title">{t('rh.pointage.listTitle')}</h1>
       </div>
