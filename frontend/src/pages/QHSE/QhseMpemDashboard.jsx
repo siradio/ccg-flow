@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import client from '../../api/client';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
+import { useI18n } from '../../i18n/I18nContext';
 import QhseSubnav from './QhseSubnav';
 import { StatutBadge, LotStatutBadge } from './mpemConstants';
 
@@ -16,15 +17,34 @@ function Tile({ label, value, color }) {
 
 export default function QhseMpemDashboard() {
   const { user } = useAuth();
+  const { t } = useI18n();
+  const [entities, setEntities] = useState([]);
   const [bus, setBus] = useState([]);
-  const [bu, setBu] = useState('');
+  const [filters, setFilters] = useState({ from: '', to: '', entityId: '', businessUnitId: '' });
   const [data, setData] = useState(null);
 
-  useEffect(() => { client.get('/business-units').then(r => setBus(r.data)).catch(() => {}); }, []);
   useEffect(() => {
-    client.get('/qhse/mpem/dashboard', { params: bu ? { business_unit_id: bu } : {} })
-      .then(r => setData(r.data)).catch(() => setData(null));
-  }, [bu]);
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
+    client.get('/business-units/mine').then(r => setBus(r.data || [])).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const p = {};
+    if (filters.from) p.date_from = filters.from;
+    if (filters.to) p.date_to = filters.to;
+    if (filters.entityId) p.entity_id = filters.entityId;
+    if (filters.businessUnitId) p.business_unit_id = filters.businessUnitId;
+    client.get('/qhse/mpem/dashboard', { params: p }).then(r => setData(r.data)).catch(() => setData(null));
+  }, [filters]);
+
+  const setF = (k, v) => setFilters(f => ({ ...f, [k]: v }));
+  const resetF = () => setFilters({ from: '', to: '', entityId: '', businessUnitId: '' });
+
+  // Cascade entité → BU (mêmes règles que le tableau de bord QHSE).
+  const shownBus = filters.entityId ? bus.filter(b => String(b.entity_id) === String(filters.entityId)) : bus;
+  const onEntityChange = (v) => setFilters(f => {
+    const keepBu = !v || bus.some(b => String(b.id) === String(f.businessUnitId) && String(b.entity_id) === String(v));
+    return { ...f, entityId: v, businessUnitId: keepBu ? f.businessUnitId : '' };
+  });
 
   if (!hasSubModuleLevel(user, 'qhse.mpem_dashboard')) return <Navigate to="/" replace />;
 
@@ -34,15 +54,35 @@ export default function QhseMpemDashboard() {
   return (
     <div>
       <QhseSubnav />
-      <div className="form-inline" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h1 className="page-title" style={{ margin: 0 }}>Tableau de bord — Contrôle MP/EM</h1>
-        <div className="form-inline" style={{ gap: 8 }}>
-          <label className="form-label" style={{ margin: 0 }}>BU :</label>
-          <select className="form-control" style={{ width: 180 }} value={bu} onChange={e => setBu(e.target.value)}>
-            <option value="">Toutes</option>
-            {bus.map(b => <option key={b.id} value={b.id}>{b.nom}</option>)}
+      <h1 className="page-title">Tableau de bord — Contrôle MP/EM</h1>
+
+      {/* Filtres : période / entité / BU — identiques au tableau de bord QHSE */}
+      <div className="card" style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 16 }}>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.du')}</span>
+          <input type="date" value={filters.from} max={filters.to || undefined} onChange={e => setF('from', e.target.value)} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.au')}</span>
+          <input type="date" value={filters.to} min={filters.from || undefined} onChange={e => setF('to', e.target.value)} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.entite')}</span>
+          <select value={filters.entityId} onChange={e => onEntityChange(e.target.value)}>
+            <option value="">{t('qhse.dash.toutes')}</option>
+            {entities.map(e => <option key={e.id} value={e.id}>{e.code}</option>)}
           </select>
-        </div>
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          <span className="muted">{t('qhse.dash.bu')}</span>
+          <select value={filters.businessUnitId} onChange={e => setF('businessUnitId', e.target.value)}>
+            <option value="">{t('qhse.dash.tous')}</option>
+            {shownBus.map(b => <option key={b.id} value={b.id}>{b.nom}</option>)}
+          </select>
+        </label>
+        {(filters.from || filters.to || filters.entityId || filters.businessUnitId) && (
+          <button type="button" className="btn btn-secondary" onClick={resetF}>{t('qhse.dash.reinit')}</button>
+        )}
       </div>
 
       {!data ? <p className="muted" style={{ marginTop: 16 }}>Chargement…</p> : (

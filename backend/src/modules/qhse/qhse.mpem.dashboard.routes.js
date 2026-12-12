@@ -7,7 +7,10 @@ const service = require('./qhse.mpem.dashboard.service');
 const router = express.Router();
 
 router.get('/', requireAuth, requireSubModule('qhse.mpem_dashboard'), async (req, res, next) => {
-  try { res.json(await service.stats({ business_unit_id: req.query.business_unit_id })); } catch (e) { next(e); }
+  try {
+    const { date_from, date_to, entity_id, business_unit_id } = req.query;
+    res.json(await service.stats({ date_from, date_to, entity_id, business_unit_id }));
+  } catch (e) { next(e); }
 });
 
 module.exports = router;
