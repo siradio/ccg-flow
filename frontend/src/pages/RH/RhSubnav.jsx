@@ -28,6 +28,7 @@ export default function RhSubnav() {
       { to: '/rh/pointage/import', label: t('rh.nav.pointageImport'), visible: canSeeAllRh(user) },
       { to: '/rh/pointage/liste', label: t('rh.nav.pointageList'), visible: canSeeAllRh(user) },
       { to: '/rh/pointage/rapprochement', label: t('rh.nav.pointageMap'), visible: canSeeAllRh(user) },
+      { to: '/rh/pointage/parametres', label: t('rh.nav.pointageParams'), visible: canSeeAllRh(user) },
     ] },
     { key: 'evaluation', label: t('rh.grp.evaluation'), items: [
       { to: '/rh/evaluation/fiches', label: t('rh.nav.evaluations') },

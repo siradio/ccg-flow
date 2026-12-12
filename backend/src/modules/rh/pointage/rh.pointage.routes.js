@@ -7,10 +7,17 @@ const { requireAuth } = require('../../../middleware/auth');
 const { isSuperAdmin } = require('../../../middleware/permissions');
 const { httpError } = require('../../../utils/httpError');
 const { parse } = require('./rh.pointage.parse');
+const { computeRetenues, DEFAULTS } = require('./rh.pointage.calc');
 
 const router = express.Router();
 router.use(requireAuth);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+
+// Paramètres de calcul (ligne unique id=1). Renvoie les défauts si absent.
+async function loadParams() {
+  const row = await one('SELECT * FROM rh_pointage_params WHERE id = 1');
+  return row || { ...DEFAULTS };
+}
 
 function canManagePointage(user) {
   return isSuperAdmin(user) || (user.roles || []).some(r => r.role_code === 'rh');
@@ -153,6 +160,7 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
     if (errors.length) throw httpError(400, errors[0]);
     if (!records.length) throw httpError(400, 'Aucun pointage exploitable dans le fichier.');
     const apercu = await buildApercu(records, meta);
+    const calcParams = await loadParams();
 
     const result = await withTransaction(async (tx) => {
       const imp = await tx.one(
@@ -165,11 +173,12 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
       let inserts = 0;
       for (const l of apercu.lignes) {
         const src = JSON.stringify({ raw: l.source_ligne });
+        const retenues = computeRetenues(l, calcParams);
         await tx.run(
           `INSERT INTO rh_pointages
              (import_id, badge_pointeuse, nom_pointeuse, employee_id, date_jour, check_in, check_out,
-              attended_min, worked_min, break_min, late_min, early_min, statut, source_ligne)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+              attended_min, worked_min, break_min, late_min, early_min, heures_retenues_min, statut, source_ligne)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
            ON CONFLICT (badge_pointeuse, date_jour) DO UPDATE SET
              import_id = EXCLUDED.import_id,
              nom_pointeuse = EXCLUDED.nom_pointeuse,
@@ -181,6 +190,7 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
              break_min = EXCLUDED.break_min,
              late_min = EXCLUDED.late_min,
              early_min = EXCLUDED.early_min,
+             heures_retenues_min = EXCLUDED.heures_retenues_min,
              statut = CASE WHEN rh_pointages.statut = 'corrige' THEN 'corrige' ELSE EXCLUDED.statut END,
              source_ligne = EXCLUDED.source_ligne,
              updated_at = now()
@@ -188,7 +198,7 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
               OR rh_pointages.check_out IS NULL`,
           [imp.id, l.badge_pointeuse, l.nom_pointeuse, l.employee ? l.employee.id : null, l.date_jour,
            l.check_in, l.check_out, l.attended_min, l.worked_min, l.break_min, l.late_min, l.early_min,
-           l.statut, src]
+           retenues, l.statut, src]
         );
         inserts++;
       }
@@ -237,6 +247,98 @@ router.get('/', guard, async (req, res, next) => {
       params
     );
     res.json(rows);
+  } catch (e) { next(e); }
+});
+
+// ── Paramètres de calcul ──────────────────────────────────────────────────────
+router.get('/params', guard, async (req, res, next) => {
+  try { res.json(await loadParams()); } catch (e) { next(e); }
+});
+
+router.put('/params', guard, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const num = (v, d) => {
+      if (v === '' || v == null) return d;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0) throw httpError(400, 'Valeurs : entiers positifs attendus.');
+      return n;
+    };
+    const cur = await loadParams();
+    const next_ = {
+      pause_min: num(b.pause_min, cur.pause_min),
+      duree_poste_min: num(b.duree_poste_min, cur.duree_poste_min),
+      tolerance_retard_min: num(b.tolerance_retard_min, cur.tolerance_retard_min),
+      arrondi_min: num(b.arrondi_min, cur.arrondi_min),
+    };
+    const row = await one(
+      `INSERT INTO rh_pointage_params (id, pause_min, duree_poste_min, tolerance_retard_min, arrondi_min, updated_by, updated_at)
+       VALUES (1,$1,$2,$3,$4,$5,now())
+       ON CONFLICT (id) DO UPDATE SET
+         pause_min=EXCLUDED.pause_min, duree_poste_min=EXCLUDED.duree_poste_min,
+         tolerance_retard_min=EXCLUDED.tolerance_retard_min, arrondi_min=EXCLUDED.arrondi_min,
+         updated_by=EXCLUDED.updated_by, updated_at=now()
+       RETURNING *`,
+      [next_.pause_min, next_.duree_poste_min, next_.tolerance_retard_min, next_.arrondi_min, req.user.id]
+    );
+    res.json(row);
+  } catch (e) { next(e); }
+});
+
+// Recalcule les heures retenues d'une période avec les paramètres courants.
+// Ne touche pas aux pointages incomplets (amplitude non calculable).
+router.post('/recalcul', guard, async (req, res, next) => {
+  try {
+    const { date_from, date_to } = req.body || {};
+    const p = await loadParams();
+    const cond = [];
+    const params = [];
+    if (date_from) { params.push(date_from); cond.push(`date_jour >= $${params.length}`); }
+    if (date_to) { params.push(date_to); cond.push(`date_jour <= $${params.length}`); }
+    const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
+    const rows = await all(`SELECT id, check_in, check_out FROM rh_pointages ${where}`, params);
+    let maj = 0;
+    for (const r of rows) {
+      const v = computeRetenues(r, p);
+      if (v == null) continue;
+      await run('UPDATE rh_pointages SET heures_retenues_min=$1, updated_at=now() WHERE id=$2', [v, r.id]);
+      maj++;
+    }
+    res.json({ recalcules: maj, total: rows.length });
+  } catch (e) { next(e); }
+});
+
+// Correction d'un pointage incomplet : le RH saisit l'heure manquante.
+// Recalcule les heures retenues et trace l'auteur ; passe le statut à 'corrige'.
+router.put('/:id/correction', guard, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw httpError(400, 'Pointage invalide.');
+    const row = await one('SELECT * FROM rh_pointages WHERE id = $1', [id]);
+    if (!row) throw httpError(404, 'Pointage introuvable.');
+
+    const clean = (t) => {
+      const v = (t ?? '').toString().trim();
+      if (!v) return null;
+      if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) throw httpError(400, 'Heure invalide (format HH:MM).');
+      return v.length === 5 ? `${v}:00` : v;
+    };
+    const check_in = req.body?.check_in !== undefined ? clean(req.body.check_in) : row.check_in;
+    const check_out = req.body?.check_out !== undefined ? clean(req.body.check_out) : row.check_out;
+    const observation = (req.body?.observation ?? row.observation ?? '').toString().trim() || null;
+    if (!check_in || !check_out) throw httpError(400, 'Entrée et sortie sont requises pour corriger.');
+
+    const p = await loadParams();
+    const retenues = computeRetenues({ check_in, check_out }, p);
+    const updated = await one(
+      `UPDATE rh_pointages
+          SET check_in=$1, check_out=$2, observation=$3, heures_retenues_min=$4,
+              statut='corrige', corrige_par=$5, corrige_at=now(), updated_at=now()
+        WHERE id=$6
+      RETURNING *`,
+      [check_in, check_out, observation, retenues, req.user.id, id]
+    );
+    res.json(updated);
   } catch (e) { next(e); }
 });
 

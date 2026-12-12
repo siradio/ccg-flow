@@ -49,6 +49,7 @@ import RhParametres, { RhConfigTypes, RhConfigJournaliers, RhConfigFeries } from
 import RhPointageMapping from './pages/RH/RhPointageMapping';
 import RhPointageImport from './pages/RH/RhPointageImport';
 import RhPointages from './pages/RH/RhPointages';
+import RhPointageParams from './pages/RH/RhPointageParams';
 import Competences from './pages/RH/Competences';
 import Modeles from './pages/RH/Modeles';
 import ModeleForm from './pages/RH/ModeleForm';
@@ -214,6 +215,7 @@ export default function App() {
         <Route path="rh/pointage/import" element={<RequireRh><RhPointageImport /></RequireRh>} />
         <Route path="rh/pointage/liste" element={<RequireRh><RhPointages /></RequireRh>} />
         <Route path="rh/pointage/rapprochement" element={<RequireRh><RhPointageMapping /></RequireRh>} />
+        <Route path="rh/pointage/parametres" element={<RequireRh><RhPointageParams /></RequireRh>} />
         <Route path="rh/config/types" element={<RequireRh><RhConfigTypes /></RequireRh>} />
         <Route path="rh/config/journaliers" element={<RequireRh><RhConfigJournaliers /></RequireRh>} />
         <Route path="rh/config/feries" element={<RequireRh><RhConfigFeries /></RequireRh>} />

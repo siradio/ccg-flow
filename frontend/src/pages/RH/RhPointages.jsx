@@ -7,7 +7,7 @@ import { fmtMin } from './pointageUtils';
 
 const MUTED = { color: 'var(--color-text-muted)' };
 
-// Lot 1 — Consultation des pointages importés (filtres période / statut / recherche).
+// Lot 1/2 — Consultation des pointages + correction des pointages incomplets.
 export default function RhPointages() {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -17,6 +17,7 @@ export default function RhPointages() {
   const [to, setTo] = useState('');
   const [statut, setStatut] = useState('');
   const [q, setQ] = useState('');
+  const [edit, setEdit] = useState(null); // pointage en cours de correction
 
   const load = () => {
     setLoading(true);
@@ -39,7 +40,7 @@ export default function RhPointages() {
         .some(v => String(v).toLowerCase().includes(s)));
   }, [rows, q]);
 
-  const totalWorked = filtered.reduce((acc, r) => acc + (r.worked_min || 0), 0);
+  const totalRetenues = filtered.reduce((acc, r) => acc + (r.heures_retenues_min || 0), 0);
 
   if (!canSeeAllRh(user)) return <div className="card">{t('rh.pointage.denied')}</div>;
 
@@ -66,7 +67,7 @@ export default function RhPointages() {
       </div>
 
       <div style={{ ...MUTED, margin: '10px 2px' }}>
-        {filtered.length} {t('rh.pointage.lines')} · {t('rh.pointage.totalWorked')} : <strong>{fmtMin(totalWorked)}</strong>
+        {filtered.length} {t('rh.pointage.lines')} · {t('rh.pointage.totalRetenues')} : <strong>{fmtMin(totalRetenues)}</strong>
       </div>
 
       <div className="card" style={{ padding: 0 }}>
@@ -79,7 +80,9 @@ export default function RhPointages() {
                 <th>{t('rh.pointage.colIn')}</th>
                 <th>{t('rh.pointage.colOut')}</th>
                 <th>{t('rh.pointage.colWorked')}</th>
+                <th>{t('rh.pointage.colRetenues')}</th>
                 <th>{t('rh.pointage.colStatus')}</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -94,12 +97,63 @@ export default function RhPointages() {
                   <td>{r.check_in || '—'}</td>
                   <td>{r.check_out || '—'}</td>
                   <td className="num">{fmtMin(r.worked_min)}</td>
+                  <td className="num"><strong>{fmtMin(r.heures_retenues_min)}</strong></td>
                   <td><StatutBadge statut={r.statut} t={t} /></td>
+                  <td>
+                    {(r.statut === 'incomplet' || r.statut === 'corrige') && r.employee_id && (
+                      <button className="btn btn-sm btn-secondary" onClick={() => setEdit(r)}>{t('rh.pointage.correct')}</button>
+                    )}
+                  </td>
                 </tr>
               ))}
-              {!loading && filtered.length === 0 && <tr><td className="empty-row" colSpan={6}>{t('rh.pointage.noData')}</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td className="empty-row" colSpan={8}>{t('rh.pointage.noData')}</td></tr>}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {edit && <CorrectionModal row={edit} t={t} onClose={() => setEdit(null)} onSaved={(u) => { setRows(list => list.map(x => x.id === u.id ? { ...x, ...u } : x)); setEdit(null); }} />}
+    </div>
+  );
+}
+
+function CorrectionModal({ row, t, onClose, onSaved }) {
+  const [checkIn, setCheckIn] = useState((row.check_in || '').slice(0, 5));
+  const [checkOut, setCheckOut] = useState((row.check_out || '').slice(0, 5));
+  const [obs, setObs] = useState(row.observation || '');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const r = await client.put(`/rh/pointage/${row.id}/correction`, {
+        check_in: checkIn, check_out: checkOut, observation: obs,
+      });
+      onSaved(r.data);
+    } catch (e) {
+      setErr(e?.response?.data?.error || t('rh.pointage.saveErr'));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+      <div className="card" onClick={e => e.stopPropagation()} style={{ maxWidth: 420, width: '90%' }}>
+        <h3 style={{ marginTop: 0 }}>{t('rh.pointage.correctTitle')}</h3>
+        <p style={{ ...MUTED, marginTop: 0 }}>
+          {row.nom} {row.prenom} — {row.date_jour}
+        </p>
+        {err && <div className="alert alert-danger">{err}</div>}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <label>{t('rh.pointage.colIn')}<br /><input type="time" value={checkIn} onChange={e => setCheckIn(e.target.value)} /></label>
+          <label>{t('rh.pointage.colOut')}<br /><input type="time" value={checkOut} onChange={e => setCheckOut(e.target.value)} /></label>
+        </div>
+        <label style={{ display: 'block', marginTop: 12 }}>{t('rh.pointage.obs')}<br />
+          <textarea value={obs} onChange={e => setObs(e.target.value)} rows={2} style={{ width: '100%' }} placeholder={t('rh.pointage.obsPh')} />
+        </label>
+        <div style={{ marginTop: 16, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button className="btn btn-secondary" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy || !checkIn || !checkOut}>{busy ? '…' : t('rh.pointage.save')}</button>
         </div>
       </div>
     </div>
