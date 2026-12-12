@@ -131,6 +131,7 @@ const MODULES = [
       { key: 'qhse.documents', label: 'Maîtrise documentaire (GED)' },
       { key: 'qhse.actions', label: "Plan d'actions QHSE (registre transverse)" },
       { key: 'qhse.referentiels', label: 'Référentiels QHSE (analyses, paramètres, milieux, germes)' },
+      { key: 'qhse.mpem_ref', label: 'Contrôle MP/EM — référentiels & plans de contrôle' },
     ],
   },
   { key: 'liens', label: 'Liens utiles', subModules: [] },
