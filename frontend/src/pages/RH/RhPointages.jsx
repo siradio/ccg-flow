@@ -7,7 +7,7 @@ import { fmtMin } from './pointageUtils';
 
 const MUTED = { color: 'var(--color-text-muted)' };
 
-// Lot 1/2 — Consultation des pointages + correction des pointages incomplets.
+// Consultation des pointages + édition (rattachement facultatif, tous champs modifiables).
 export default function RhPointages() {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -16,8 +16,9 @@ export default function RhPointages() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [statut, setStatut] = useState('');
+  const [lien, setLien] = useState('');
   const [q, setQ] = useState('');
-  const [edit, setEdit] = useState(null); // pointage en cours de correction
+  const [edit, setEdit] = useState(null);
 
   const load = () => {
     setLoading(true);
@@ -25,6 +26,7 @@ export default function RhPointages() {
     if (from) p.set('date_from', from);
     if (to) p.set('date_to', to);
     if (statut) p.set('statut', statut);
+    if (lien) p.set('lien', lien);
     client.get(`/rh/pointage${p.toString() ? `?${p}` : ''}`)
       .then(r => setRows(r.data || []))
       .catch(() => setRows([]))
@@ -59,8 +61,14 @@ export default function RhPointages() {
             <option value="">{t('rh.pointage.allStatuses')}</option>
             <option value="ok">{t('rh.pointage.stOk')}</option>
             <option value="incomplet">{t('rh.pointage.stIncomplete')}</option>
-            <option value="non_rapproche">{t('rh.pointage.stUnmatched')}</option>
             <option value="corrige">{t('rh.pointage.stCorrected')}</option>
+          </select>
+        </label>
+        <label>{t('rh.pointage.link')}<br />
+          <select value={lien} onChange={e => setLien(e.target.value)}>
+            <option value="">{t('rh.pointage.allLinks')}</option>
+            <option value="rattache">{t('rh.pointage.linked')}</option>
+            <option value="non_rattache">{t('rh.pointage.unlinked')}</option>
           </select>
         </label>
         <button className="btn btn-primary" onClick={load} disabled={loading}>{loading ? '…' : t('rh.pointage.apply')}</button>
@@ -92,19 +100,15 @@ export default function RhPointages() {
                   <td>
                     {r.employee_id
                       ? <><strong>{r.nom} {r.prenom}</strong>{r.matricule && <div style={{ ...MUTED, fontSize: 12 }}>{r.matricule}</div>}</>
-                      : <span style={MUTED}>#{r.badge_pointeuse} {r.nom_pointeuse}</span>}
+                      : <><strong>{r.nom_pointeuse || '—'}</strong><div style={{ ...MUTED, fontSize: 12 }}>{t('rh.pointage.badge')} {r.badge_pointeuse}</div></>}
                   </td>
                   <td>{r.date_jour}</td>
                   <td>{r.check_in || '—'}</td>
                   <td>{r.check_out || '—'}</td>
                   <td className="num">{fmtMin(r.worked_min)}</td>
-                  <td className="num"><strong>{fmtMin(r.heures_retenues_min)}</strong></td>
+                  <td className="num"><strong>{fmtMin(r.heures_retenues_min)}</strong>{r.heures_manuelles && <span title={t('rh.pointage.manual')}> ✎</span>}</td>
                   <td><StatutBadge statut={r.statut} t={t} /></td>
-                  <td>
-                    {(r.statut === 'incomplet' || r.statut === 'corrige') && r.employee_id && (
-                      <button className="btn btn-sm btn-secondary" onClick={() => setEdit(r)}>{t('rh.pointage.correct')}</button>
-                    )}
-                  </td>
+                  <td><button className="btn btn-sm btn-secondary" onClick={() => setEdit(r)}>{t('rh.pointage.edit')}</button></td>
                 </tr>
               ))}
               {!loading && filtered.length === 0 && <tr><td className="empty-row" colSpan={8}>{t('rh.pointage.noData')}</td></tr>}
@@ -113,48 +117,86 @@ export default function RhPointages() {
         </div>
       </div>
 
-      {edit && <CorrectionModal row={edit} t={t} onClose={() => setEdit(null)} onSaved={(u) => { setRows(list => list.map(x => x.id === u.id ? { ...x, ...u } : x)); setEdit(null); }} />}
+      {edit && <EditModal row={edit} t={t} onClose={() => setEdit(null)} onSaved={(u) => { setRows(list => list.map(x => x.id === u.id ? { ...x, ...u } : x)); setEdit(null); }} />}
     </div>
   );
 }
 
-function CorrectionModal({ row, t, onClose, onSaved }) {
-  const [checkIn, setCheckIn] = useState((row.check_in || '').slice(0, 5));
-  const [checkOut, setCheckOut] = useState((row.check_out || '').slice(0, 5));
-  const [obs, setObs] = useState(row.observation || '');
+function EditModal({ row, t, onClose, onSaved }) {
+  const hhmm = (v) => (v || '').slice(0, 5);
+  const [f, setF] = useState({
+    check_in: hhmm(row.check_in),
+    check_out: hhmm(row.check_out),
+    late_min: row.late_min ?? '',
+    early_min: row.early_min ?? '',
+    worked_min: row.worked_min ?? '',
+    break_min: row.break_min ?? '',
+    observation: row.observation || '',
+  });
+  const [manual, setManual] = useState(!!row.heures_manuelles);
+  const [retenues, setRetenues] = useState(row.heures_retenues_min ?? '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF(s => ({ ...s, [k]: e.target.value }));
+  const nom = row.employee_id ? `${row.nom} ${row.prenom}` : (row.nom_pointeuse || `${t('rh.pointage.badge')} ${row.badge_pointeuse}`);
 
   const save = async () => {
     setErr(''); setBusy(true);
     try {
-      const r = await client.put(`/rh/pointage/${row.id}/correction`, {
-        check_in: checkIn, check_out: checkOut, observation: obs,
-      });
+      const payload = { ...f };
+      // Heures retenues : envoyées seulement si saisie manuelle cochée ; sinon '' = recalcul auto.
+      payload.heures_retenues_min = manual ? retenues : '';
+      const r = await client.put(`/rh/pointage/${row.id}/correction`, payload);
       onSaved(r.data);
     } catch (e) {
       setErr(e?.response?.data?.error || t('rh.pointage.saveErr'));
     } finally { setBusy(false); }
   };
 
+  const Num = ({ k, label }) => (
+    <label>{label}<br /><input type="number" min="0" value={f[k]} onChange={set(k)} style={{ width: 90 }} /></label>
+  );
+
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div className="card" onClick={e => e.stopPropagation()} style={{ maxWidth: 420, width: '90%' }}>
-        <h3 style={{ marginTop: 0 }}>{t('rh.pointage.correctTitle')}</h3>
-        <p style={{ ...MUTED, marginTop: 0 }}>
-          {row.nom} {row.prenom} — {row.date_jour}
-        </p>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+      <div className="card" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%', maxHeight: '90vh', overflow: 'auto' }}>
+        <h3 style={{ marginTop: 0 }}>{t('rh.pointage.editTitle')}</h3>
+        <p style={{ ...MUTED, marginTop: 0 }}>{nom} — {row.date_jour}</p>
         {err && <div className="alert alert-danger">{err}</div>}
+
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <label>{t('rh.pointage.colIn')}<br /><input type="time" value={checkIn} onChange={e => setCheckIn(e.target.value)} /></label>
-          <label>{t('rh.pointage.colOut')}<br /><input type="time" value={checkOut} onChange={e => setCheckOut(e.target.value)} /></label>
+          <label>{t('rh.pointage.colIn')}<br /><input type="time" value={f.check_in} onChange={set('check_in')} /></label>
+          <label>{t('rh.pointage.colOut')}<br /><input type="time" value={f.check_out} onChange={set('check_out')} /></label>
         </div>
+
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
+          <Num k="late_min" label={t('rh.pointage.fLate')} />
+          <Num k="early_min" label={t('rh.pointage.fEarly')} />
+          <Num k="worked_min" label={t('rh.pointage.fWorked')} />
+          <Num k="break_min" label={t('rh.pointage.fBreak')} />
+        </div>
+
+        <div style={{ marginTop: 12, padding: 10, background: 'var(--color-bg-subtle, #f8fafc)', borderRadius: 8 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={manual} onChange={e => setManual(e.target.checked)} />
+            {t('rh.pointage.manualRetenues')}
+          </label>
+          {manual && (
+            <div style={{ marginTop: 8 }}>
+              <input type="number" min="0" value={retenues} onChange={e => setRetenues(e.target.value)} style={{ width: 120 }} />
+              <span style={{ ...MUTED, marginLeft: 8, fontSize: 12 }}>{t('rh.pointage.minutes')}</span>
+            </div>
+          )}
+          {!manual && <div style={{ ...MUTED, fontSize: 12, marginTop: 4 }}>{t('rh.pointage.autoRetenues')}</div>}
+        </div>
+
         <label style={{ display: 'block', marginTop: 12 }}>{t('rh.pointage.obs')}<br />
-          <textarea value={obs} onChange={e => setObs(e.target.value)} rows={2} style={{ width: '100%' }} placeholder={t('rh.pointage.obsPh')} />
+          <textarea value={f.observation} onChange={set('observation')} rows={2} style={{ width: '100%' }} placeholder={t('rh.pointage.obsPh')} />
         </label>
+
         <div style={{ marginTop: 16, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button className="btn btn-secondary" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
-          <button className="btn btn-primary" onClick={save} disabled={busy || !checkIn || !checkOut}>{busy ? '…' : t('rh.pointage.save')}</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? '…' : t('rh.pointage.save')}</button>
         </div>
       </div>
     </div>
@@ -165,7 +207,6 @@ function StatutBadge({ statut, t }) {
   const map = {
     ok: { bg: 'var(--color-success-bg, #e6f4ea)', key: 'rh.pointage.stOk' },
     incomplet: { bg: 'var(--color-warning-bg, #fff4e5)', key: 'rh.pointage.stIncomplete' },
-    non_rapproche: { bg: 'var(--color-danger-bg, #fde8e8)', key: 'rh.pointage.stUnmatched' },
     corrige: { bg: 'var(--color-info-bg, #e8f0fe)', key: 'rh.pointage.stCorrected' },
   };
   const c = map[statut] || map.ok;

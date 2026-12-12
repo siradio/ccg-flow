@@ -382,6 +382,7 @@ tbody tr:hover .sticky-col {
 .alert-danger { background: var(--color-danger-soft); color: var(--color-danger-hover); }
 .alert-success { background: var(--color-success-bg); color: var(--color-success-fg); }
 .alert-warning { background: var(--color-warning-bg); color: var(--color-warning-fg); }
+.alert-info { background: var(--color-primary-soft, #e8f0fe); color: var(--color-primary-hover, #1e40af); }
 
 /* ─── Modale de confirmation (remplace window.confirm) ──────────────── */
 

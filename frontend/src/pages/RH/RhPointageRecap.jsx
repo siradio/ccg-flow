@@ -42,10 +42,13 @@ export default function RhPointageRecap() {
   const totalRet = lignes.reduce((a, l) => a + Number(l.total_retenues_min || 0), 0);
   const totalJours = lignes.reduce((a, l) => a + Number(l.jours || 0), 0);
 
+  // Nom affiché : fiche employé si rattaché, sinon nom lu dans le fichier.
+  const nomOf = (l) => l.employee_id ? `${l.nom} ${l.prenom}` : (l.nom_pointeuse || `${t('rh.pointage.badge')} ${l.badge}`);
+
   // Lignes « plates » pour l'export (heures en décimal + lisible).
   const exportRows = useMemo(() => lignes.map(l => ({
-    matricule: l.matricule || '',
-    employe: `${l.nom} ${l.prenom}`,
+    matricule: l.matricule || l.badge || '',
+    employe: nomOf(l),
     departement: l.departement || '',
     jours: Number(l.jours),
     heures_retenues: Math.round(Number(l.total_retenues_min) / 60 * 100) / 100,
@@ -55,8 +58,8 @@ export default function RhPointageRecap() {
   })), [lignes]);
 
   const exportCols = [
-    { key: 'matricule', label: 'Matricule' },
-    { key: 'employe', label: 'Employé' },
+    { key: 'matricule', label: 'Matricule / Badge' },
+    { key: 'employe', label: 'Agent' },
     { key: 'departement', label: 'Département' },
     { key: 'jours', label: 'Jours travaillés', type: 'number' },
     { key: 'heures_retenues', label: 'Heures retenues', type: 'number' },
@@ -97,13 +100,13 @@ export default function RhPointageRecap() {
       </div>
 
       {data.non_rapproches > 0 && (
-        <div className="alert alert-warning" style={{ marginTop: 12 }}>
+        <div className="alert alert-info" style={{ marginTop: 12 }}>
           {t('rh.pointage.recapNr').replace('{n}', data.non_rapproches)}
         </div>
       )}
 
       <div style={{ ...MUTED, margin: '10px 2px' }}>
-        {lignes.length} {t('rh.pointage.employees')} · {totalJours} {t('rh.pointage.daysTotal')} · {t('rh.pointage.totalRetenues')} : <strong>{fmtMin(totalRet)}</strong>
+        {lignes.length} {t('rh.pointage.agents')} · {totalJours} {t('rh.pointage.daysTotal')} · {t('rh.pointage.totalRetenues')} : <strong>{fmtMin(totalRet)}</strong>
       </div>
 
       <div className="card" style={{ padding: 0 }}>
@@ -121,8 +124,8 @@ export default function RhPointageRecap() {
             </thead>
             <tbody>
               {lignes.map(l => (
-                <tr key={l.id}>
-                  <td><strong>{l.nom} {l.prenom}</strong>{l.matricule && <div style={{ ...MUTED, fontSize: 12 }}>{l.matricule}</div>}</td>
+                <tr key={l.cle}>
+                  <td><strong>{nomOf(l)}</strong><div style={{ ...MUTED, fontSize: 12 }}>{l.employee_id ? (l.matricule || '') : `${t('rh.pointage.badge')} ${l.badge}`}</div></td>
                   <td>{l.departement || '—'}</td>
                   <td className="num">{l.jours}</td>
                   <td className="num"><strong>{fmtMin(Number(l.total_retenues_min))}</strong></td>

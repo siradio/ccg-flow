@@ -119,13 +119,14 @@ async function buildApercu(records, meta) {
   );
   const byBadge = new Map(emps.map(e => [String(e.badge_pointeuse), e]));
 
+  // Le rattachement est facultatif : le statut reflète seulement la complétude du pointage
+  // (ok / incomplet). Le lien à un employé n'est qu'un enrichissement.
   let rapproches = 0, nonRapproches = 0, incomplets = 0;
   const lignes = records.map(r => {
     const emp = byBadge.get(String(r.badge_pointeuse)) || null;
-    let statut = 'ok';
-    if (!emp) { statut = 'non_rapproche'; nonRapproches++; }
-    else if (r.statut === 'incomplet') { statut = 'incomplet'; incomplets++; rapproches++; }
-    else { rapproches++; }
+    const statut = r.statut === 'incomplet' ? 'incomplet' : 'ok';
+    if (emp) rapproches++; else nonRapproches++;
+    if (statut === 'incomplet') incomplets++;
     return { ...r, statut, employee: emp };
   });
 
@@ -235,21 +236,25 @@ router.get('/', guard, async (req, res, next) => {
   try {
     const cond = [];
     const params = [];
-    const { date_from, date_to, employee_id, statut } = req.query;
+    const { date_from, date_to, employee_id, statut, lien } = req.query;
     if (date_from) { params.push(date_from); cond.push(`p.date_jour >= $${params.length}`); }
     if (date_to) { params.push(date_to); cond.push(`p.date_jour <= $${params.length}`); }
     if (employee_id) { params.push(Number(employee_id)); cond.push(`p.employee_id = $${params.length}`); }
     if (statut) { params.push(statut); cond.push(`p.statut = $${params.length}`); }
+    if (lien === 'non_rattache') cond.push('p.employee_id IS NULL');
+    if (lien === 'rattache') cond.push('p.employee_id IS NOT NULL');
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const rows = await all(
-      `SELECT p.id, p.badge_pointeuse, p.nom_pointeuse, p.employee_id, p.date_jour,
+      `SELECT p.id, p.badge_pointeuse, p.nom_pointeuse, p.employee_id,
+              to_char(p.date_jour, 'YYYY-MM-DD') AS date_jour,
               p.check_in, p.check_out, p.worked_min, p.attended_min, p.break_min,
-              p.heures_retenues_min, p.statut, p.observation,
+              p.late_min, p.early_min, p.heures_retenues_min, p.heures_manuelles,
+              p.statut, p.observation,
               e.matricule, e.nom, e.prenom
          FROM rh_pointages p
          LEFT JOIN employees e ON e.id = p.employee_id
          ${where}
-        ORDER BY p.date_jour DESC, e.nom, p.badge_pointeuse
+        ORDER BY p.date_jour DESC, COALESCE(e.nom, p.nom_pointeuse), p.badge_pointeuse
         LIMIT 2000`,
       params
     );
@@ -303,7 +308,8 @@ router.post('/recalcul', guard, async (req, res, next) => {
     if (date_from) { params.push(date_from); cond.push(`date_jour >= $${params.length}`); }
     if (date_to) { params.push(date_to); cond.push(`date_jour <= $${params.length}`); }
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
-    const rows = await all(`SELECT id, check_in, check_out FROM rh_pointages ${where}`, params);
+    // Ne pas écraser les heures saisies manuellement par le RH.
+    const rows = await all(`SELECT id, check_in, check_out FROM rh_pointages ${where ? where + ' AND' : 'WHERE'} heures_manuelles = false`, params);
     let maj = 0;
     for (const r of rows) {
       const v = computeRetenues(r, p);
@@ -315,14 +321,16 @@ router.post('/recalcul', guard, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Correction d'un pointage incomplet : le RH saisit l'heure manquante.
-// Recalcule les heures retenues et trace l'auteur ; passe le statut à 'corrige'.
+// Édition d'un pointage par le RH : heures d'entrée/sortie, minutes du fichier (retard, départ
+// anticipé, travaillé, pause) et, en option, les heures retenues en saisie manuelle.
+// Trace l'auteur ; passe le statut à 'corrige' (ou 'incomplet' si une heure reste manquante).
 router.put('/:id/correction', guard, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw httpError(400, 'Pointage invalide.');
     const row = await one('SELECT * FROM rh_pointages WHERE id = $1', [id]);
     if (!row) throw httpError(404, 'Pointage introuvable.');
+    const b = req.body || {};
 
     const clean = (t) => {
       const v = (t ?? '').toString().trim();
@@ -330,20 +338,47 @@ router.put('/:id/correction', guard, async (req, res, next) => {
       if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) throw httpError(400, 'Heure invalide (format HH:MM).');
       return v.length === 5 ? `${v}:00` : v;
     };
-    const check_in = req.body?.check_in !== undefined ? clean(req.body.check_in) : row.check_in;
-    const check_out = req.body?.check_out !== undefined ? clean(req.body.check_out) : row.check_out;
-    const observation = (req.body?.observation ?? row.observation ?? '').toString().trim() || null;
-    if (!check_in || !check_out) throw httpError(400, 'Entrée et sortie sont requises pour corriger.');
+    // Minutes : undefined = inchangé ; '' = remis à vide (null) ; sinon entier >= 0.
+    const minField = (key) => {
+      if (b[key] === undefined) return row[key];
+      const v = (b[key] ?? '').toString().trim();
+      if (v === '') return null;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0) throw httpError(400, 'Minutes : entier positif attendu.');
+      return n;
+    };
 
+    const check_in = b.check_in !== undefined ? clean(b.check_in) : row.check_in;
+    const check_out = b.check_out !== undefined ? clean(b.check_out) : row.check_out;
+    const late_min = minField('late_min');
+    const early_min = minField('early_min');
+    const worked_min = minField('worked_min');
+    const break_min = minField('break_min');
+    const observation = (b.observation ?? row.observation ?? '').toString().trim() || null;
+
+    // Heures retenues : saisie manuelle si fournie (non vide), sinon recalcul auto depuis l'amplitude.
     const p = await loadParams();
-    const retenues = computeRetenues({ check_in, check_out }, p);
+    let heures_manuelles = false;
+    let retenues;
+    const manuelRaw = (b.heures_retenues_min ?? '').toString().trim();
+    if (b.heures_retenues_min !== undefined && manuelRaw !== '') {
+      const n = Number(manuelRaw);
+      if (!Number.isInteger(n) || n < 0) throw httpError(400, 'Heures retenues : minutes entières positives attendues.');
+      retenues = n; heures_manuelles = true;
+    } else {
+      retenues = computeRetenues({ check_in, check_out }, p);
+    }
+
+    const statut = (check_in && check_out) ? 'corrige' : 'incomplet';
     const updated = await one(
       `UPDATE rh_pointages
-          SET check_in=$1, check_out=$2, observation=$3, heures_retenues_min=$4,
-              statut='corrige', corrige_par=$5, corrige_at=now(), updated_at=now()
-        WHERE id=$6
+          SET check_in=$1, check_out=$2, late_min=$3, early_min=$4, worked_min=$5, break_min=$6,
+              observation=$7, heures_retenues_min=$8, heures_manuelles=$9,
+              statut=$10, corrige_par=$11, corrige_at=now(), updated_at=now()
+        WHERE id=$12
       RETURNING *`,
-      [check_in, check_out, observation, retenues, req.user.id, id]
+      [check_in, check_out, late_min, early_min, worked_min, break_min,
+       observation, retenues, heures_manuelles, statut, req.user.id, id]
     );
     res.json(updated);
   } catch (e) { next(e); }
@@ -351,36 +386,36 @@ router.put('/:id/correction', guard, async (req, res, next) => {
 
 // ── Restitution : récap mensuel par employé ───────────────────────────────────
 
-// Agrège les pointages rapprochés par employé sur une période.
+// Agrège les pointages par agent sur une période. Rattachement facultatif : les agents reliés
+// à une fiche employé sont regroupés par employé, les autres par badge (nom lu dans le fichier).
 async function recapData({ date_from, date_to, entity_id }) {
-  const cond = ['p.employee_id IS NOT NULL'];
+  const cond = [];
   const params = [];
   if (date_from) { params.push(date_from); cond.push(`p.date_jour >= $${params.length}`); }
   if (date_to) { params.push(date_to); cond.push(`p.date_jour <= $${params.length}`); }
   if (entity_id) { params.push(Number(entity_id)); cond.push(`e.entity_id = $${params.length}`); }
-  const where = `WHERE ${cond.join(' AND ')}`;
+  const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   const lignes = await all(
-    `SELECT e.id, e.matricule, e.nom, e.prenom, e.departement,
-            COUNT(*) FILTER (WHERE COALESCE(p.heures_retenues_min,0) > 0)          AS jours,
-            COALESCE(SUM(p.heures_retenues_min), 0)                                AS total_retenues_min,
-            COALESCE(SUM(p.worked_min), 0)                                         AS total_worked_min,
-            COALESCE(SUM(p.late_min), 0)                                           AS total_retard_min,
-            COUNT(*) FILTER (WHERE p.statut = 'incomplet')                         AS incomplets,
-            COUNT(*) FILTER (WHERE p.statut = 'corrige')                           AS corriges
+    `SELECT COALESCE(e.id::text, 'b' || p.badge_pointeuse)            AS cle,
+            MAX(e.id)                                                  AS employee_id,
+            e.matricule, e.nom, e.prenom, e.departement,
+            MAX(p.nom_pointeuse)                                       AS nom_pointeuse,
+            MIN(p.badge_pointeuse)                                     AS badge,
+            COUNT(*) FILTER (WHERE COALESCE(p.heures_retenues_min,0) > 0) AS jours,
+            COALESCE(SUM(p.heures_retenues_min), 0)                    AS total_retenues_min,
+            COALESCE(SUM(p.worked_min), 0)                             AS total_worked_min,
+            COALESCE(SUM(p.late_min), 0)                               AS total_retard_min,
+            COUNT(*) FILTER (WHERE p.statut = 'incomplet')             AS incomplets,
+            COUNT(*) FILTER (WHERE p.statut = 'corrige')               AS corriges
        FROM rh_pointages p
-       JOIN employees e ON e.id = p.employee_id
+       LEFT JOIN employees e ON e.id = p.employee_id
        ${where}
-      GROUP BY e.id, e.matricule, e.nom, e.prenom, e.departement
-      ORDER BY e.nom, e.prenom`,
+      GROUP BY COALESCE(e.id::text, 'b' || p.badge_pointeuse), e.matricule, e.nom, e.prenom, e.departement
+      ORDER BY COALESCE(e.nom, MAX(p.nom_pointeuse))`,
     params
   );
-  // Compteur de pointages non rapprochés (hors période employé) pour alerte.
-  const condNr = ['p.employee_id IS NULL'];
-  const pNr = [];
-  if (date_from) { pNr.push(date_from); condNr.push(`p.date_jour >= $${pNr.length}`); }
-  if (date_to) { pNr.push(date_to); condNr.push(`p.date_jour <= $${pNr.length}`); }
-  const nr = await one(`SELECT COUNT(*)::int AS n FROM rh_pointages p WHERE ${condNr.join(' AND ')}`, pNr);
-  return { lignes, non_rapproches: nr ? nr.n : 0 };
+  const non_rapproches = lignes.filter(l => !l.employee_id).reduce((a, l) => a + Number(l.jours || 0), 0);
+  return { lignes, non_rapproches };
 }
 
 router.get('/recap', guard, async (req, res, next) => {
@@ -403,18 +438,20 @@ router.get('/recap/pdf', guard, async (req, res, next) => {
       doc.fontSize(13).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Récapitulatif des heures travaillées');
       doc.fontSize(10).font('Helvetica').fillColor('black');
       doc.text(`Période : ${periode}`);
-      doc.text(`Employés : ${lignes.length}     Total retenu : ${fmtH(totalRet)}`);
-      if (non_rapproches > 0) doc.fillColor('#b45309').text(`${non_rapproches} pointage(s) non rapproché(s) sur la période (badge non attribué).`).fillColor('black');
+      doc.text(`Agents : ${lignes.length}     Total retenu : ${fmtH(totalRet)}`);
+      if (non_rapproches > 0) doc.fillColor('#6b7280').text(`${non_rapproches} jour(s) d'un agent non rattaché à une fiche employé (repris par nom du fichier).`).fillColor('black');
       doc.moveDown(0.8);
       simpleTable(doc, [
-        { key: 'emp', label: 'Employé', width: 150 },
-        { key: 'dept', label: 'Département', width: 95 },
+        { key: 'emp', label: 'Agent', width: 165 },
+        { key: 'dept', label: 'Département', width: 80 },
         { key: 'jours', label: 'Jours', width: 45, align: 'right' },
         { key: 'ret', label: 'Heures retenues', width: 90, align: 'right' },
         { key: 'inc', label: 'Incompl.', width: 55, align: 'right' },
         { key: 'cor', label: 'Corrigés', width: 55, align: 'right' },
       ], lignes.map(l => ({
-        emp: `${l.nom} ${l.prenom}${l.matricule ? ` (${l.matricule})` : ''}`,
+        emp: l.employee_id
+          ? `${l.nom} ${l.prenom}${l.matricule ? ` (${l.matricule})` : ''}`
+          : `${l.nom_pointeuse || 'Badge ' + l.badge} (badge ${l.badge})`,
         dept: l.departement || '—',
         jours: l.jours,
         ret: fmtH(Number(l.total_retenues_min)),

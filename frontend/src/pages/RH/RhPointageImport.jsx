@@ -90,13 +90,13 @@ export default function RhPointageImport() {
             <span className="badge">{m.periode_debut} → {m.periode_fin}</span>
             <span className="badge">{m.nb_lignes} {t('rh.pointage.lines')}</span>
             <span className="badge" style={{ background: 'var(--color-success-bg, #e6f4ea)' }}>{m.nb_rapproches} {t('rh.pointage.matched')}</span>
-            {m.nb_non_rapproches > 0 && <span className="badge" style={{ background: 'var(--color-warning-bg, #fff4e5)' }}>{m.nb_non_rapproches} {t('rh.pointage.unmatched')}</span>}
+            {m.nb_non_rapproches > 0 && <span className="badge" style={{ background: 'var(--color-info-bg, #e8f0fe)' }}>{m.nb_non_rapproches} {t('rh.pointage.unmatched')}</span>}
             {m.nb_incomplets > 0 && <span className="badge" style={{ background: 'var(--color-warning-bg, #fff4e5)' }}>{m.nb_incomplets} {t('rh.pointage.incomplete')}</span>}
           </div>
 
           {apercu.inconnus.length > 0 && (
-            <div className="alert alert-warning">
-              {t('rh.pointage.unknownBadges')} : {apercu.inconnus.map(b => `#${b.badge}${b.nom ? ` (${b.nom})` : ''}`).join(', ')}.
+            <div className="alert alert-info">
+              {t('rh.pointage.unknownBadges')} : {apercu.inconnus.map(b => `${b.nom || 'badge'} (${b.badge})`).join(', ')}.
               <br />{t('rh.pointage.unknownHint')}
             </div>
           )}
@@ -116,7 +116,7 @@ export default function RhPointageImport() {
               <tbody>
                 {apercu.lignes.slice(0, 300).map((l, i) => (
                   <tr key={i}>
-                    <td>{l.employee ? `${l.employee.nom} ${l.employee.prenom}` : <span style={MUTED}>#{l.badge_pointeuse} {l.nom_pointeuse}</span>}</td>
+                    <td>{l.employee ? `${l.employee.nom} ${l.employee.prenom}` : <span>{l.nom_pointeuse || `${t('rh.pointage.badge')} ${l.badge_pointeuse}`}</span>}</td>
                     <td>{l.date_jour}</td>
                     <td>{l.check_in || '—'}</td>
                     <td>{l.check_out || '—'}</td>
