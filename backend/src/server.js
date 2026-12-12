@@ -49,6 +49,7 @@ app.use('/api/warehouses', require('./modules/referentials/warehouses.routes'));
 app.use('/api/machines', require('./modules/referentials/machines.routes'));
 app.use('/api/employees', require('./modules/employees/employees.routes'));
 app.use('/api/rh', require('./modules/rh/rh.routes'));
+app.use('/api/rh/pointage', require('./modules/rh/pointage/rh.pointage.routes'));
 app.use('/api/rh/evaluation', require('./modules/rh/evaluation/evaluation.referentials.routes'));
 app.use('/api/rh/evaluation/templates', require('./modules/rh/evaluation/evaluation.templates.routes'));
 app.use('/api/rh/evaluation/campaigns', require('./modules/rh/evaluation/evaluation.campaigns.routes'));

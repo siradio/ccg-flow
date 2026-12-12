@@ -24,6 +24,9 @@ export default function RhSubnav() {
       { to: '/rh/a-valider', label: t('rh.nav.pending'), visible: canValidateRh(user) },
       { to: '/rh/toutes', label: t('rh.nav.all'), visible: canSeeAllRh(user) },
     ] },
+    { key: 'temps', label: t('rh.grp.temps'), items: [
+      { to: '/rh/pointage/rapprochement', label: t('rh.nav.pointageMap'), visible: canSeeAllRh(user) },
+    ] },
     { key: 'evaluation', label: t('rh.grp.evaluation'), items: [
       { to: '/rh/evaluation/fiches', label: t('rh.nav.evaluations') },
       { to: '/rh/evaluation/campagnes', label: t('rh.nav.campagnes'), visible: canManageRhTypes(user) },
