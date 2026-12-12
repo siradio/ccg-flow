@@ -1,5 +1,39 @@
 // Volet A — dossiers de qualification des nouveaux fournisseurs / références.
-const { all, one, withTransaction } = require('../../db');
+const { all, one, run, withTransaction } = require('../../db');
+
+// Calcul automatique de la conformité d'un résultat vis-à-vis de son critère figé.
+// Numérique / dénombrement / cinétique et présence-absence sont décidés automatiquement ;
+// les résultats qualitatifs (texte / dimension / fonctionnel) gardent le verdict saisi
+// manuellement (ou « à vérifier » par défaut).
+function conformite(r) {
+  const hasNum = r.resultat_valeur !== null && r.resultat_valeur !== undefined && r.resultat_valeur !== '';
+  const hasTxt = r.resultat_texte !== null && r.resultat_texte !== undefined && r.resultat_texte !== '';
+  if (!hasNum && !hasTxt) return 'non_realise';
+  const type = r.type_resultat;
+  if (['numerique', 'denombrement', 'cinetique'].includes(type) && hasNum) {
+    const v = Number(r.resultat_valeur);
+    const tol = Number(r.tolerance) || 0;
+    const num = (x) => (x === null || x === undefined || x === '' ? null : Number(x));
+    const cible = num(r.valeur_cible), min = num(r.valeur_min), max = num(r.valeur_max);
+    switch (r.comparateur) {
+      case 'le': return max != null ? (v <= max + tol ? 'conforme' : 'non_conforme') : 'a_verifier';
+      case 'ge': return min != null ? (v >= min - tol ? 'conforme' : 'non_conforme') : 'a_verifier';
+      case 'range': {
+        if (min == null && max == null) return 'a_verifier';
+        const okMin = min == null || v >= min - tol;
+        const okMax = max == null || v <= max + tol;
+        return okMin && okMax ? 'conforme' : 'non_conforme';
+      }
+      case 'eq': return cible != null ? (Math.abs(v - cible) <= tol ? 'conforme' : 'non_conforme') : 'a_verifier';
+      default: return 'a_verifier';
+    }
+  }
+  if (type === 'presence_absence') {
+    if (!r.comparateur) return 'a_verifier';
+    return (r.resultat_texte || '').toLowerCase() === r.comparateur ? 'conforme' : 'non_conforme';
+  }
+  return r.conformite || 'a_verifier'; // qualitatif : verdict manuel
+}
 
 const EDITABLE = [
   'business_unit_id', 'supplier_id', 'fabricant_reel', 'pays_origine', 'categorie',
@@ -76,4 +110,90 @@ async function remove(id) {
   await one('DELETE FROM qhse_mpem_dossiers WHERE id = $1 RETURNING id', [Number(id)]);
 }
 
-module.exports = { list, get, create, update, remove };
+// Charge le plan de contrôle (paramètres d'une spécification) dans le dossier : une ligne de
+// résultat par paramètre, critère figé. Remplace les résultats existants.
+async function generatePlan(dossierId, specId) {
+  return withTransaction(async (tx) => {
+    const params = await tx.all(
+      `SELECT p.*, u.libelle AS unite_lbl, m.libelle AS methode_lbl
+         FROM qhse_mpem_spec_params p
+         LEFT JOIN qhse_mpem_unites u ON u.id = p.unite_id
+         LEFT JOIN qhse_mpem_methodes m ON m.id = p.methode_id
+        WHERE p.spec_id = $1 ORDER BY p.nature, p.ordre, p.id`, [Number(specId)]);
+    await tx.run('DELETE FROM qhse_mpem_dossier_resultats WHERE dossier_id = $1', [Number(dossierId)]);
+    let ordre = 0;
+    for (const p of params) {
+      await tx.run(
+        `INSERT INTO qhse_mpem_dossier_resultats
+           (dossier_id, spec_param_id, ordre, nature, parametre, unite, methode, type_resultat,
+            comparateur, valeur_cible, valeur_min, valeur_max, tolerance, valeur_texte_attendue,
+            obligatoire, conformite)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'non_realise')`,
+        [Number(dossierId), p.id, ordre++, p.nature, p.parametre, p.unite_lbl, p.methode_lbl,
+          p.type_resultat, p.comparateur, p.valeur_cible, p.valeur_min, p.valeur_max, p.tolerance,
+          p.valeur_texte, p.obligatoire]);
+    }
+    await tx.run(
+      `UPDATE qhse_mpem_dossiers
+          SET spec_id = $1,
+              statut = CASE WHEN statut IN ('brouillon','en_attente_reception','echantillon_recu')
+                            THEN 'en_cours_analyse' ELSE statut END,
+              updated_at = now()
+        WHERE id = $2`, [Number(specId), Number(dossierId)]);
+    return tx.all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id = $1 ORDER BY nature, ordre, id', [Number(dossierId)]);
+  });
+}
+
+async function listResultats(dossierId) {
+  return all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id = $1 ORDER BY nature, ordre, id', [Number(dossierId)]);
+}
+
+async function saveResultats(dossierId, rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  return withTransaction(async (tx) => {
+    for (const r of list) {
+      if (!r.id) continue;
+      const conf = conformite(r);
+      await tx.run(
+        `UPDATE qhse_mpem_dossier_resultats
+            SET resultat_valeur=$1, resultat_texte=$2, conformite=$3, analyste=$4, date_resultat=$5, observation=$6
+          WHERE id=$7 AND dossier_id=$8`,
+        [nn(r.resultat_valeur), nn(r.resultat_texte), conf, nn(r.analyste), nn(r.date_resultat), nn(r.observation), Number(r.id), Number(dossierId)]);
+    }
+    await tx.run('UPDATE qhse_mpem_dossiers SET updated_at=now() WHERE id=$1', [Number(dossierId)]);
+    return tx.all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id=$1 ORDER BY nature, ordre, id', [Number(dossierId)]);
+  });
+}
+
+// Valide les analyses laboratoire : verdict global sur les paramètres obligatoires, puis
+// avancement du statut et déclenchement de l'essai industriel selon la criticité (cahier §5.5/5.6).
+async function validerAnalyses(dossierId) {
+  const d = await one('SELECT * FROM qhse_mpem_dossiers WHERE id=$1', [Number(dossierId)]);
+  if (!d) return null;
+  const rows = await all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id=$1', [Number(dossierId)]);
+  const oblig = rows.filter(r => r.obligatoire !== false);
+  let verdict;
+  if (oblig.some(r => r.conformite === 'non_conforme')) verdict = 'non_conforme';
+  else if (!oblig.length || oblig.some(r => !r.conformite || r.conformite === 'a_verifier' || r.conformite === 'non_realise')) verdict = 'incomplet';
+  else verdict = 'conforme';
+
+  let essaiOblig = false;
+  if (d.criticite_id) {
+    const c = await one('SELECT essai_obligatoire FROM qhse_mpem_criticite WHERE id=$1', [d.criticite_id]);
+    essaiOblig = !!(c && c.essai_obligatoire);
+  }
+  let statut = d.statut, essai_requis = d.essai_requis, essai_statut = d.essai_statut;
+  if (verdict === 'conforme') {
+    if (essaiOblig) { statut = 'essai_demande'; essai_requis = true; essai_statut = essai_statut || 'demande'; }
+    else { statut = 'conforme_labo'; essai_requis = false; }
+  } else if (verdict === 'non_conforme') {
+    statut = 'en_attente_complement';
+  } else {
+    statut = 'en_cours_analyse';
+  }
+  await run('UPDATE qhse_mpem_dossiers SET statut=$1, essai_requis=$2, essai_statut=$3, updated_at=now() WHERE id=$4',
+    [statut, essai_requis, essai_statut, Number(dossierId)]);
+  return { verdict, statut, essai_obligatoire: essaiOblig };
+}
+
+module.exports = { list, get, create, update, remove, generatePlan, listResultats, saveResultats, validerAnalyses, conformite };

@@ -4,9 +4,21 @@ import client from '../../api/client';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
+import MpemDossierAnalyses from './MpemDossierAnalyses';
 import { STATUTS, MOTIFS, DECISIONS, StatutBadge } from './mpemConstants';
 
 const d10 = (v) => (v ? String(v).slice(0, 10) : '');
+
+// Définis au niveau module (et non dans le rendu) pour ne pas remonter les champs à chaque frappe.
+const Section = ({ title, children }) => (
+  <div className="card" style={{ padding: 14, marginBottom: 14 }}>
+    <h3 style={{ marginTop: 0, color: '#0f766e' }}>{title}</h3>
+    <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>{children}</div>
+  </div>
+);
+const F = ({ label, children, full }) => (
+  <div style={full ? { gridColumn: '1 / -1' } : undefined}><label className="form-label">{label}</label>{children}</div>
+);
 
 export default function QhseMpemQualifDetail() {
   const { id } = useParams();
@@ -28,12 +40,11 @@ export default function QhseMpemQualifDetail() {
     client.get('/qhse/mpem/criticite').then(r => setCriticite(r.data)).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    client.get(`/qhse/mpem/dossiers/${id}`).then(r => {
-      const d = r.data;
-      setForm({ ...d, date_demande: d10(d.date_demande), date_reception: d10(d.date_reception) });
-    }).catch(() => setErr('Dossier introuvable.'));
-  }, [id]);
+  const loadDossier = () => client.get(`/qhse/mpem/dossiers/${id}`).then(r => {
+    const d = r.data;
+    setForm({ ...d, date_demande: d10(d.date_demande), date_reception: d10(d.date_reception) });
+  }).catch(() => setErr('Dossier introuvable.'));
+  useEffect(() => { loadDossier(); }, [id]);
 
   const set = (patch) => setForm(f => ({ ...f, ...patch }));
 
@@ -57,15 +68,6 @@ export default function QhseMpemQualifDetail() {
   if (!form) return <div><QhseSubnav /><p className="muted" style={{ padding: 16 }}>{err || 'Chargement…'}</p></div>;
 
   const ro = !canEdit;
-  const Section = ({ title, children }) => (
-    <div className="card" style={{ padding: 14, marginBottom: 14 }}>
-      <h3 style={{ marginTop: 0, color: '#0f766e' }}>{title}</h3>
-      <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>{children}</div>
-    </div>
-  );
-  const F = ({ label, children, full }) => (
-    <div style={full ? { gridColumn: '1 / -1' } : undefined}><label className="form-label">{label}</label>{children}</div>
-  );
 
   return (
     <div>
@@ -139,6 +141,8 @@ export default function QhseMpemQualifDetail() {
         <F label="État à réception" full><input className="form-control" disabled={ro} value={form.etat_echantillon || ''}
           onChange={e => set({ etat_echantillon: e.target.value })} placeholder="intégrité, propreté, emballage, identification…" /></F>
       </Section>
+
+      <MpemDossierAnalyses dossierId={id} articleId={form.article_id} canEdit={canEdit} onDossierChange={loadDossier} />
 
       <Section title="Essai industriel">
         <F label="Essai requis">

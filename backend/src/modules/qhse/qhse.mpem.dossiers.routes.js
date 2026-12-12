@@ -43,4 +43,28 @@ router.delete('/:id', requireAuth, requireEdit, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Analyses : charger le plan, lire/enregistrer les résultats, valider.
+router.get('/:id/resultats', requireAuth, async (req, res, next) => {
+  try { res.json(await service.listResultats(req.params.id)); } catch (e) { next(e); }
+});
+
+router.post('/:id/generate-plan', requireAuth, requireEdit, async (req, res, next) => {
+  try {
+    if (!req.body || !req.body.spec_id) return res.status(400).json({ error: 'spec_id requis.' });
+    res.json(await service.generatePlan(req.params.id, req.body.spec_id));
+  } catch (e) { next(e); }
+});
+
+router.put('/:id/resultats', requireAuth, requireEdit, async (req, res, next) => {
+  try { res.json(await service.saveResultats(req.params.id, req.body && req.body.rows)); } catch (e) { next(e); }
+});
+
+router.post('/:id/valider-analyses', requireAuth, requireEdit, async (req, res, next) => {
+  try {
+    const r = await service.validerAnalyses(req.params.id);
+    if (!r) return res.status(404).json({ error: 'Introuvable.' });
+    res.json(r);
+  } catch (e) { next(e); }
+});
+
 module.exports = router;
