@@ -2,6 +2,7 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.mpem.dossiers.service');
+const { generateFicheQualificationPdf } = require('./qhse.mpem.fiche.pdf');
 
 // Volet A — dossiers de qualification. Lecture ouverte à tout authentifié ;
 // écriture par niveau sur le sous-module 'qhse.mpem_qualif'.
@@ -64,6 +65,19 @@ router.post('/:id/valider-analyses', requireAuth, requireEdit, async (req, res, 
     const r = await service.validerAnalyses(req.params.id);
     if (!r) return res.status(404).json({ error: 'Introuvable.' });
     res.json(r);
+  } catch (e) { next(e); }
+});
+
+// Fiche de qualification PDF.
+router.get('/:id/fiche.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const dossier = await service.get(req.params.id);
+    if (!dossier) return res.status(404).json({ error: 'Introuvable.' });
+    const resultats = await service.listResultats(req.params.id);
+    const buf = await generateFicheQualificationPdf({ dossier, resultats });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="fiche-qualification-${dossier.numero || req.params.id}.pdf"`);
+    res.send(buf);
   } catch (e) { next(e); }
 });
 

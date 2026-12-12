@@ -58,6 +58,16 @@ export default function QhseMpemQualifDetail() {
     } catch (e) { setErr(e.response?.data?.error || 'Enregistrement impossible.'); }
   };
 
+  const exportFiche = async () => {
+    try {
+      const r = await client.get(`/qhse/mpem/dossiers/${id}/fiche.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `fiche-qualification-${form.numero || id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch { setErr('Génération de la fiche PDF impossible.'); }
+  };
+
   const remove = async () => {
     if (!window.confirm('Supprimer ce dossier de qualification ?')) return;
     try { await client.delete(`/qhse/mpem/dossiers/${id}`); nav('/qhse/mpem/qualif'); }
@@ -177,12 +187,11 @@ export default function QhseMpemQualifDetail() {
           onChange={e => set({ decision_note: e.target.value })} /></F>
       </Section>
 
-      {canEdit && (
-        <div className="form-inline" style={{ gap: 8 }}>
-          <button className="btn btn-primary" onClick={save}>Enregistrer</button>
-          <button className="btn btn-danger" onClick={remove}>Supprimer</button>
-        </div>
-      )}
+      <div className="form-inline" style={{ gap: 8 }}>
+        {canEdit && <button className="btn btn-primary" onClick={save}>Enregistrer</button>}
+        <button className="btn btn-secondary" onClick={exportFiche}>Télécharger la fiche (PDF)</button>
+        {canEdit && <button className="btn btn-danger" onClick={remove}>Supprimer</button>}
+      </div>
     </div>
   );
 }
