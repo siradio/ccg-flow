@@ -222,7 +222,10 @@ router.post('/imports/commit', guard, upload.single('fichier'), async (req, res,
 router.get('/imports', guard, async (req, res, next) => {
   try {
     const rows = await all(
-      `SELECT i.*, u.nom AS auteur_nom
+      `SELECT i.id, i.fichier, i.nb_lignes, i.nb_rapproches, i.nb_non_rapproches, i.nb_incomplets, i.created_at,
+              to_char(i.periode_debut, 'YYYY-MM-DD') AS periode_debut,
+              to_char(i.periode_fin, 'YYYY-MM-DD')   AS periode_fin,
+              u.prenom AS auteur_prenom, u.nom AS auteur_nom
          FROM rh_pointage_imports i
          LEFT JOIN users u ON u.id = i.created_by
         ORDER BY i.created_at DESC
