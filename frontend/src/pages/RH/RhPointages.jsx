@@ -19,6 +19,8 @@ export default function RhPointages() {
   const [lien, setLien] = useState('');
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 7;
 
   const load = () => {
     setLoading(true);
@@ -43,6 +45,10 @@ export default function RhPointages() {
   }, [rows, q]);
 
   const totalRetenues = filtered.reduce((acc, r) => acc + (r.heures_retenues_min || 0), 0);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  useEffect(() => { setPage(1); }, [q, rows, statut, lien]); // revenir page 1 sur changement de filtre
+  const pageSafe = Math.min(page, totalPages);
+  const pageRows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
 
   if (!canSeeAllRh(user)) return <div className="card">{t('rh.pointage.denied')}</div>;
 
@@ -80,8 +86,8 @@ export default function RhPointages() {
       </div>
 
       <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table className="table">
+        <div className="table-wrap" style={{ overflowX: 'auto' }}>
+          <table className="table" style={{ minWidth: 1180 }}>
             <thead>
               <tr>
                 <th>{t('rh.pointage.colEmp')}</th>
@@ -100,7 +106,7 @@ export default function RhPointages() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(r => (
+              {pageRows.map(r => (
                 <tr key={r.id}>
                   <td>
                     {r.employee_id
@@ -126,6 +132,14 @@ export default function RhPointages() {
           </table>
         </div>
       </div>
+
+      {filtered.length > PAGE_SIZE && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 12 }}>
+          <button className="btn btn-sm btn-secondary" disabled={pageSafe <= 1} onClick={() => setPage(pageSafe - 1)}>← {t('rh.pointage.prev')}</button>
+          <span style={{ ...MUTED }}>{t('rh.pointage.pageOf').replace('{p}', pageSafe).replace('{n}', totalPages)}</span>
+          <button className="btn btn-sm btn-secondary" disabled={pageSafe >= totalPages} onClick={() => setPage(pageSafe + 1)}>{t('rh.pointage.next')} →</button>
+        </div>
+      )}
 
       {edit && <EditModal row={edit} t={t} onClose={() => setEdit(null)} onSaved={(u) => { setRows(list => list.map(x => x.id === u.id ? { ...x, ...u } : x)); setEdit(null); }} />}
     </div>
