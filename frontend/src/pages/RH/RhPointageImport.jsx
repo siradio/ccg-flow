@@ -160,7 +160,7 @@ export default function RhPointageImport() {
                   <td>{im.periode_debut} → {im.periode_fin}</td>
                   <td className="num">{im.nb_lignes}</td>
                   <td className="num">{im.nb_rapproches}</td>
-                  <td>{im.auteur_nom || '—'}</td>
+                  <td>{`${im.auteur_prenom || ''} ${im.auteur_nom || ''}`.trim() || '—'}</td>
                 </tr>
               ))}
               {imports.length === 0 && <tr><td className="empty-row" colSpan={6}>{t('rh.pointage.noImport')}</td></tr>}
