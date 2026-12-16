@@ -29,7 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        # Miroir officiel Docker sur ECR Public : évite le rate-limit Docker Hub
+        # (HTTP 429 sur l'IP partagée des runners) qui bloquait les PR.
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: erp_user
           POSTGRES_PASSWORD: erp_password
