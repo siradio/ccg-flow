@@ -40,9 +40,12 @@ export default function QhseMpemQualifDetail() {
     client.get('/qhse/mpem/criticite').then(r => setCriticite(r.data)).catch(() => {});
   }, []);
 
+  const normDates = (d) => ({
+    ...d, date_demande: d10(d.date_demande), date_reception: d10(d.date_reception),
+    date_production: d10(d.date_production), date_expiration: d10(d.date_expiration),
+  });
   const loadDossier = () => client.get(`/qhse/mpem/dossiers/${id}`).then(r => {
-    const d = r.data;
-    setForm({ ...d, date_demande: d10(d.date_demande), date_reception: d10(d.date_reception) });
+    setForm(normDates(r.data));
   }).catch(() => setErr('Dossier introuvable.'));
   useEffect(() => { loadDossier(); }, [id]);
 
@@ -52,8 +55,7 @@ export default function QhseMpemQualifDetail() {
     setErr(''); setMsg('');
     try {
       const r = await client.put(`/qhse/mpem/dossiers/${id}`, form);
-      const d = r.data;
-      setForm({ ...d, date_demande: d10(d.date_demande), date_reception: d10(d.date_reception) });
+      setForm(normDates(r.data));
       setMsg('Dossier enregistré.');
     } catch (e) { setErr(e.response?.data?.error || 'Enregistrement impossible.'); }
   };
@@ -66,6 +68,22 @@ export default function QhseMpemQualifDetail() {
       a.href = url; a.download = `fiche-qualification-${form.numero || id}.pdf`; a.click();
       URL.revokeObjectURL(url);
     } catch { setErr('Génération de la fiche PDF impossible.'); }
+  };
+
+  const exportRapportLabo = async () => {
+    setErr('');
+    try {
+      const r = await client.get(`/qhse/mpem/dossiers/${id}/rapport-labo.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `rapport-test-labo-${form.numero || id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      // Le corps d'erreur est un blob JSON (responseType blob) → on le lit pour afficher le message.
+      let txt = 'Génération du rapport de test labo impossible.';
+      try { txt = JSON.parse(await e.response?.data?.text?.())?.error || txt; } catch { /* message par défaut */ }
+      setErr(txt);
+    }
   };
 
   const remove = async () => {
@@ -148,30 +166,32 @@ export default function QhseMpemQualifDetail() {
           onChange={e => set({ numero_lot_echantillon: e.target.value })} /></F>
         <F label="Code interne échantillon"><input className="form-control" disabled={ro} value={form.code_echantillon || ''}
           onChange={e => set({ code_echantillon: e.target.value })} /></F>
+        <F label="Référence du produit"><input className="form-control" disabled={ro} value={form.reference_produit || ''}
+          onChange={e => set({ reference_produit: e.target.value })} /></F>
+        <F label="Date de production"><input type="date" className="form-control" disabled={ro} value={form.date_production || ''}
+          onChange={e => set({ date_production: e.target.value })} /></F>
+        <F label="Date d'expiration"><input type="date" className="form-control" disabled={ro} value={form.date_expiration || ''}
+          onChange={e => set({ date_expiration: e.target.value })} /></F>
+        <F label="Type d'échantillon">
+          <select className="form-control" disabled={ro} value={form.type_echantillon || ''} onChange={e => set({ type_echantillon: e.target.value })}>
+            <option value="">—</option>
+            <option value="petite">Petite quantité (test labo)</option>
+            <option value="grande">Grande quantité (test industriel)</option>
+          </select></F>
         <F label="État à réception" full><input className="form-control" disabled={ro} value={form.etat_echantillon || ''}
           onChange={e => set({ etat_echantillon: e.target.value })} placeholder="intégrité, propreté, emballage, identification…" /></F>
       </Section>
 
       <MpemDossierAnalyses dossierId={id} articleId={form.article_id} canEdit={canEdit} onDossierChange={loadDossier} />
 
-      <Section title="Essai industriel">
-        <F label="Essai requis">
-          <select className="form-control" disabled={ro} value={form.essai_requis === true ? '1' : form.essai_requis === false ? '0' : ''}
-            onChange={e => set({ essai_requis: e.target.value === '' ? '' : e.target.value === '1' })}>
-            <option value="">—</option><option value="1">Oui</option><option value="0">Non</option>
-          </select></F>
-        <F label="Statut de l'essai">
-          <select className="form-control" disabled={ro} value={form.essai_statut || ''} onChange={e => set({ essai_statut: e.target.value })}>
-            <option value="">—</option><option value="demande">Demandé</option>
-            <option value="planifie">Planifié</option><option value="realise">Réalisé</option>
-          </select></F>
+      <Section title="Conclusion (test laboratoire)">
         <F label="Conclusion">
-          <select className="form-control" disabled={ro} value={form.essai_conclusion || ''} onChange={e => set({ essai_conclusion: e.target.value })}>
-            <option value="">—</option><option value="favorable">Favorable</option>
-            <option value="defavorable">Défavorable</option><option value="a_reprendre">À reprendre</option>
+          <select className="form-control" disabled={ro} value={form.conclusion || ''} onChange={e => set({ conclusion: e.target.value })}>
+            <option value="">—</option><option value="conforme">Conforme</option><option value="non_conforme">Non conforme</option>
           </select></F>
-        <F label="Note d'essai" full><textarea className="form-control" rows={2} disabled={ro} value={form.essai_note || ''}
-          onChange={e => set({ essai_note: e.target.value })} /></F>
+        <F label="Commentaire" full><textarea className="form-control" rows={2} disabled={ro} value={form.conclusion_commentaire || ''}
+          onChange={e => set({ conclusion_commentaire: e.target.value })}
+          placeholder="Commentaire du test labo (ex. poursuite avec un échantillon industriel)…" /></F>
       </Section>
 
       <Section title="Décision & statut">
@@ -190,6 +210,9 @@ export default function QhseMpemQualifDetail() {
       <div className="form-inline" style={{ gap: 8 }}>
         {canEdit && <button className="btn btn-primary" onClick={save}>Enregistrer</button>}
         <button className="btn btn-secondary" onClick={exportFiche}>Télécharger la fiche (PDF)</button>
+        {form.conclusion === 'conforme' && (
+          <button className="btn btn-secondary" onClick={exportRapportLabo}>Rapport Test labo (préalable)</button>
+        )}
         {canEdit && <button className="btn btn-danger" onClick={remove}>Supprimer</button>}
       </div>
     </div>

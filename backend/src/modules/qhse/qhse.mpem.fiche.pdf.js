@@ -23,6 +23,7 @@ const DECISION_LBL = {
   refuse: 'Refusé', complement: 'Évaluation complémentaire',
 };
 const CONF_LBL = { conforme: 'Conforme', non_conforme: 'Non conforme', a_verifier: 'À vérifier', non_realise: 'Non réalisé' };
+const CONCLUSION_LBL = { conforme: 'Conforme', non_conforme: 'Non conforme' };
 
 function critereLabel(r) {
   const num = (x) => (x === null || x === undefined || x === '' ? null : Number(x));
@@ -76,6 +77,9 @@ async function generateFicheQualificationPdf({ dossier, resultats }) {
     kv(doc, [
       ['Date de réception', frDate(dossier.date_reception)],
       ['Reçu par', dossier.recu_par || '—'],
+      ['Référence du produit', dossier.reference_produit || '—'],
+      ['Date de production', frDate(dossier.date_production)],
+      ['Date d\'expiration', frDate(dossier.date_expiration)],
       ['Quantité reçue', dossier.quantite_recue != null ? `${dossier.quantite_recue} ${dossier.unite_echantillon || ''}`.trim() : '—'],
       ['N° lot échantillon', dossier.numero_lot_echantillon || '—'],
       ['Code interne', dossier.code_echantillon || '—'],
@@ -97,17 +101,18 @@ async function generateFicheQualificationPdf({ dossier, resultats }) {
     }));
     simpleTable(doc, cols, rows);
 
-    sectionTitle(doc, 'Essai industriel & décision');
+    sectionTitle(doc, 'Conclusion & décision');
     kv(doc, [
-      ['Essai requis', dossier.essai_requis === true ? 'Oui' : dossier.essai_requis === false ? 'Non' : '—'],
-      ['Statut essai', dossier.essai_statut || '—'],
-      ['Conclusion essai', dossier.essai_conclusion || '—'],
+      ['Conclusion (test labo)', CONCLUSION_LBL[dossier.conclusion] || '—'],
       ['Décision finale', DECISION_LBL[dossier.decision_finale] || '—'],
     ]);
+    if (dossier.conclusion_commentaire) {
+      doc.moveDown(0.3).font('Helvetica').fontSize(9).fillColor('black').text(`Commentaire : ${dossier.conclusion_commentaire}`, 50, doc.y, { width: PAGE_WIDTH });
+    }
     if (dossier.decision_note) {
       doc.moveDown(0.3).font('Helvetica').fontSize(9).fillColor('black').text(`Note de décision : ${dossier.decision_note}`, 50, doc.y, { width: PAGE_WIDTH });
     }
   }, { footerNote: 'Fiche de qualification — CCG Flow' });
 }
 
-module.exports = { generateFicheQualificationPdf };
+module.exports = { generateFicheQualificationPdf, frDate, critereLabel, CONF_LBL };

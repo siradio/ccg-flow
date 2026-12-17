@@ -40,6 +40,8 @@ const EDITABLE = [
   'article_id', 'designation', 'code_article', 'motif', 'date_demande', 'observations',
   'criticite_id', 'date_reception', 'recu_par', 'quantite_recue', 'unite_echantillon',
   'numero_lot_echantillon', 'etat_echantillon', 'code_echantillon',
+  'date_production', 'date_expiration', 'reference_produit', 'type_echantillon',
+  'conclusion', 'conclusion_commentaire',
   'essai_requis', 'essai_statut', 'essai_conclusion', 'essai_note',
   'decision_finale', 'decision_note', 'statut',
 ];
@@ -183,17 +185,22 @@ async function validerAnalyses(dossierId) {
     essaiOblig = !!(c && c.essai_obligatoire);
   }
   let statut = d.statut, essai_requis = d.essai_requis, essai_statut = d.essai_statut;
+  // Conclusion du test labo, calculée automatiquement d'après le verdict (restant modifiable
+  // ensuite à la main via le dossier). Verdict incomplet → conclusion inchangée.
+  let conclusion = d.conclusion;
   if (verdict === 'conforme') {
+    conclusion = 'conforme';
     if (essaiOblig) { statut = 'essai_demande'; essai_requis = true; essai_statut = essai_statut || 'demande'; }
     else { statut = 'conforme_labo'; essai_requis = false; }
   } else if (verdict === 'non_conforme') {
+    conclusion = 'non_conforme';
     statut = 'en_attente_complement';
   } else {
     statut = 'en_cours_analyse';
   }
-  await run('UPDATE qhse_mpem_dossiers SET statut=$1, essai_requis=$2, essai_statut=$3, updated_at=now() WHERE id=$4',
-    [statut, essai_requis, essai_statut, Number(dossierId)]);
-  return { verdict, statut, essai_obligatoire: essaiOblig };
+  await run('UPDATE qhse_mpem_dossiers SET statut=$1, essai_requis=$2, essai_statut=$3, conclusion=$4, updated_at=now() WHERE id=$5',
+    [statut, essai_requis, essai_statut, conclusion, Number(dossierId)]);
+  return { verdict, statut, essai_obligatoire: essaiOblig, conclusion };
 }
 
 module.exports = { list, get, create, update, remove, generatePlan, listResultats, saveResultats, validerAnalyses, conformite };
