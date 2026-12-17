@@ -4,6 +4,7 @@ const { requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.mpem.dossiers.service');
 const notify = require('./qhse.mpem.notify');
 const { generateFicheQualificationPdf } = require('./qhse.mpem.fiche.pdf');
+const { generateRapportLaboPdf } = require('./qhse.mpem.rapport.labo.pdf');
 
 // Volet A — dossiers de qualification. Lecture ouverte à tout authentifié ;
 // écriture par niveau sur le sous-module 'qhse.mpem_qualif'.
@@ -92,6 +93,23 @@ router.get('/:id/fiche.pdf', requireAuth, async (req, res, next) => {
     const buf = await generateFicheQualificationPdf({ dossier, resultats });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="fiche-qualification-${dossier.numero || req.params.id}.pdf"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
+// Rapport de test labo (échantillon préalable) — à transmettre au fournisseur. Disponible
+// uniquement lorsque la conclusion du test labo est « Conforme ».
+router.get('/:id/rapport-labo.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const dossier = await service.get(req.params.id);
+    if (!dossier) return res.status(404).json({ error: 'Introuvable.' });
+    if (dossier.conclusion !== 'conforme') {
+      return res.status(409).json({ error: 'Rapport préalable disponible uniquement lorsque la conclusion du test labo est Conforme.' });
+    }
+    const resultats = await service.listResultats(req.params.id);
+    const buf = await generateRapportLaboPdf({ dossier, resultats });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="rapport-test-labo-${dossier.numero || req.params.id}.pdf"`);
     res.send(buf);
   } catch (e) { next(e); }
 });
