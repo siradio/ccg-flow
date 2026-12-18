@@ -86,6 +86,21 @@ export default function QhseMpemQualifDetail() {
     }
   };
 
+  const exportRapportIndustriel = async () => {
+    setErr('');
+    try {
+      const r = await client.get(`/qhse/mpem/dossiers/${id}/rapport-industriel.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `rapport-test-industriel-${form.numero || id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      let txt = 'Génération du rapport de test industriel impossible.';
+      try { txt = JSON.parse(await e.response?.data?.text?.())?.error || txt; } catch { /* message par défaut */ }
+      setErr(txt);
+    }
+  };
+
   const remove = async () => {
     if (!window.confirm('Supprimer ce dossier de qualification ?')) return;
     try { await client.delete(`/qhse/mpem/dossiers/${id}`); nav('/qhse/mpem/qualif'); }
@@ -194,6 +209,29 @@ export default function QhseMpemQualifDetail() {
           placeholder="Commentaire du test labo (ex. poursuite avec un échantillon industriel)…" /></F>
       </Section>
 
+      {(form.conclusion === 'conforme' || form.type_echantillon === 'grande' || form.essai_requis != null) && (
+        <Section title="Test industriel — phase 2 (échantillon grande quantité)">
+          <F label="Essai requis">
+            <select className="form-control" disabled={ro} value={form.essai_requis === true ? '1' : form.essai_requis === false ? '0' : ''}
+              onChange={e => set({ essai_requis: e.target.value === '' ? '' : e.target.value === '1' })}>
+              <option value="">—</option><option value="1">Oui</option><option value="0">Non</option>
+            </select></F>
+          <F label="Statut de l'essai">
+            <select className="form-control" disabled={ro} value={form.essai_statut || ''} onChange={e => set({ essai_statut: e.target.value })}>
+              <option value="">—</option><option value="demande">Demandé</option>
+              <option value="planifie">Planifié</option><option value="realise">Réalisé</option>
+            </select></F>
+          <F label="Conclusion de l'essai">
+            <select className="form-control" disabled={ro} value={form.essai_conclusion || ''} onChange={e => set({ essai_conclusion: e.target.value })}>
+              <option value="">—</option><option value="favorable">Favorable</option>
+              <option value="defavorable">Défavorable</option><option value="a_reprendre">À reprendre</option>
+            </select></F>
+          <F label="Note d'essai" full><textarea className="form-control" rows={2} disabled={ro} value={form.essai_note || ''}
+            onChange={e => set({ essai_note: e.target.value })}
+            placeholder="Observations de l'essai industriel (production sur l'échantillon grande quantité)…" /></F>
+        </Section>
+      )}
+
       <Section title="Décision & statut">
         <F label="Décision finale">
           <select className="form-control" disabled={ro} value={form.decision_finale || ''} onChange={e => set({ decision_finale: e.target.value })}>
@@ -212,6 +250,9 @@ export default function QhseMpemQualifDetail() {
         <button className="btn btn-secondary" onClick={exportFiche}>Télécharger la fiche (PDF)</button>
         {form.conclusion === 'conforme' && (
           <button className="btn btn-secondary" onClick={exportRapportLabo}>Rapport Test labo (préalable)</button>
+        )}
+        {form.essai_statut === 'realise' && (
+          <button className="btn btn-secondary" onClick={exportRapportIndustriel}>Rapport Test industriel (global)</button>
         )}
         {canEdit && <button className="btn btn-danger" onClick={remove}>Supprimer</button>}
       </div>

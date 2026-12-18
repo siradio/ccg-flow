@@ -5,6 +5,7 @@ const service = require('./qhse.mpem.dossiers.service');
 const notify = require('./qhse.mpem.notify');
 const { generateFicheQualificationPdf } = require('./qhse.mpem.fiche.pdf');
 const { generateRapportLaboPdf } = require('./qhse.mpem.rapport.labo.pdf');
+const { generateRapportIndustrielPdf } = require('./qhse.mpem.rapport.industriel.pdf');
 
 // Volet A — dossiers de qualification. Lecture ouverte à tout authentifié ;
 // écriture par niveau sur le sous-module 'qhse.mpem_qualif'.
@@ -110,6 +111,23 @@ router.get('/:id/rapport-labo.pdf', requireAuth, async (req, res, next) => {
     const buf = await generateRapportLaboPdf({ dossier, resultats });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="rapport-test-labo-${dossier.numero || req.params.id}.pdf"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
+// Rapport de test industriel (conformité globale) — phase 2. Disponible une fois l'essai
+// industriel réalisé.
+router.get('/:id/rapport-industriel.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const dossier = await service.get(req.params.id);
+    if (!dossier) return res.status(404).json({ error: 'Introuvable.' });
+    if (dossier.essai_statut !== 'realise') {
+      return res.status(409).json({ error: 'Rapport de conformité globale disponible une fois l\'essai industriel réalisé.' });
+    }
+    const resultats = await service.listResultats(req.params.id);
+    const buf = await generateRapportIndustrielPdf({ dossier, resultats });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="rapport-test-industriel-${dossier.numero || req.params.id}.pdf"`);
     res.send(buf);
   } catch (e) { next(e); }
 });
