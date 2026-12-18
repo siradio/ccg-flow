@@ -135,12 +135,70 @@ async function getRhKpi() {
      FROM employees WHERE statut = 'actif' AND date_embauche IS NOT NULL`
   );
 
+  // Mixité H/F (demande RH) : global, par entité et par business unit — sur l'effectif actif.
+  const sexeGlobalRows = await all(
+    `SELECT COALESCE(sexe, 'inconnu') AS sexe, COUNT(*)::int AS count
+     FROM employees WHERE statut = 'actif' GROUP BY COALESCE(sexe, 'inconnu')`
+  );
+  const g = Object.fromEntries(sexeGlobalRows.map(r => [r.sexe, r.count]));
+  const repartitionSexe = { H: g.H || 0, F: g.F || 0, inconnu: g.inconnu || 0 };
+
+  const sexeParEntite = await all(
+    `SELECT ent.code AS entity_code,
+            COUNT(*) FILTER (WHERE e.sexe = 'H')::int AS h,
+            COUNT(*) FILTER (WHERE e.sexe = 'F')::int AS f,
+            COUNT(*) FILTER (WHERE e.sexe IS NULL)::int AS inconnu,
+            COUNT(e.id)::int AS total
+     FROM entities ent LEFT JOIN employees e ON e.entity_id = ent.id AND e.statut = 'actif'
+     GROUP BY ent.code ORDER BY ent.code`
+  );
+
+  const sexeParBu = await all(
+    `SELECT COALESCE(bu.nom, 'Sans BU') AS business_unit,
+            COUNT(*) FILTER (WHERE e.sexe = 'H')::int AS h,
+            COUNT(*) FILTER (WHERE e.sexe = 'F')::int AS f,
+            COUNT(*) FILTER (WHERE e.sexe IS NULL)::int AS inconnu,
+            COUNT(e.id)::int AS total
+     FROM employees e LEFT JOIN business_units bu ON bu.id = e.business_unit_id
+     WHERE e.statut = 'actif'
+     GROUP BY bu.nom ORDER BY total DESC`
+  );
+
+  // Anniversaires à venir dans les 14 prochains jours (demande RH) — effectif actif.
+  // « prochain » = prochaine occurrence de l'anniversaire : si le jour/mois est déjà passé cette
+  // année, on bascule à l'année suivante (gère ainsi la bascule décembre → janvier). L'ajout d'une
+  // année à un 29 février est ramené au 28 février par PostgreSQL (pas d'erreur de date).
+  const anniversairesProchains = await all(
+    `WITH anniv AS (
+       SELECT e.prenom, e.nom, e.date_naissance, ent.code AS entity_code,
+              COALESCE(bu.nom, '—') AS business_unit,
+              (CASE WHEN to_char(e.date_naissance, 'MMDD') >= to_char(CURRENT_DATE, 'MMDD')
+                    THEN e.date_naissance + ((EXTRACT(YEAR FROM CURRENT_DATE) - EXTRACT(YEAR FROM e.date_naissance)) * INTERVAL '1 year')
+                    ELSE e.date_naissance + ((EXTRACT(YEAR FROM CURRENT_DATE) - EXTRACT(YEAR FROM e.date_naissance) + 1) * INTERVAL '1 year')
+               END)::date AS prochain
+       FROM employees e
+       JOIN entities ent ON ent.id = e.entity_id
+       LEFT JOIN business_units bu ON bu.id = e.business_unit_id
+       WHERE e.statut = 'actif' AND e.date_naissance IS NOT NULL
+     )
+     SELECT prenom, nom, date_naissance, entity_code, business_unit, prochain,
+            (prochain - CURRENT_DATE)::int AS jours,
+            (EXTRACT(YEAR FROM AGE(prochain, date_naissance)))::int AS age
+     FROM anniv
+     WHERE prochain BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '14 days'
+     ORDER BY prochain, nom`
+  );
+
   return {
     effectifParStatut,
     effectifParBusinessUnit,
     effectifParEntite,
     effectifParContrat,
     ancienneteMoyenne: anciennete.annees,
+    repartitionSexe,
+    sexeParEntite,
+    sexeParBu,
+    anniversairesProchains,
   };
 }
 

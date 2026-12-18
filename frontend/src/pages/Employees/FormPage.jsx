@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import EmployeeEvaluations from './EmployeeEvaluations';
 
 const EMPTY_FORM = {
-  matricule: '', nom: '', prenom: '', poste: '', departement: '',
+  matricule: '', nom: '', prenom: '', sexe: '', poste: '', departement: '',
   entity_id: '', business_unit_id: '', site_id: '', manager: '',
   date_embauche: '', type_contrat: '', statut: 'actif',
   salaire_mensuel: '', telephone: '', email: '', adresse: '',
@@ -58,7 +58,7 @@ export default function FormPage({ employeeId, onDone } = {}) {
     client.get(`/employees/${id}`).then(res => {
       const e = res.data;
       setForm({
-        matricule: e.matricule || '', nom: e.nom || '', prenom: e.prenom || '',
+        matricule: e.matricule || '', nom: e.nom || '', prenom: e.prenom || '', sexe: e.sexe || '',
         poste: e.poste || '', departement: e.departement || '',
         entity_id: e.entity_id ?? '', business_unit_id: e.business_unit_id ?? '', site_id: e.site_id ?? '',
         manager: e.manager || '', date_embauche: e.date_embauche ? e.date_embauche.slice(0, 10) : '',
@@ -98,6 +98,7 @@ export default function FormPage({ employeeId, onDone } = {}) {
       date_embauche: form.date_embauche || null,
       salaire_mensuel: form.salaire_mensuel ? Number(form.salaire_mensuel) : null,
       matricule: form.matricule || null,
+      sexe: form.sexe || null,
       manager: form.manager || null,
       type_contrat: form.type_contrat || null,
       telephone: form.telephone || null,
@@ -174,6 +175,13 @@ export default function FormPage({ employeeId, onDone } = {}) {
             </label>
             <label className="field">{t('login.lastName')}
               <input value={form.nom} onChange={e => set('nom', e.target.value)} required />
+            </label>
+            <label className="field">{t('emp.sex')}
+              <select value={form.sexe} onChange={e => set('sexe', e.target.value)}>
+                <option value="">—</option>
+                <option value="H">{t('emp.sex.H')}</option>
+                <option value="F">{t('emp.sex.F')}</option>
+              </select>
             </label>
             <label className="field">{t('emp.th.poste')}
               <input value={form.poste} onChange={e => set('poste', e.target.value)} />
