@@ -171,11 +171,53 @@ async function achats(schedule) {
   return { subject: `Rapport Achats — ${periodStr}`, bodyHtml, attachments };
 }
 
-const GENERATORS = { production_bu, stock_bu, achats };
+// --- Synthèse hebdomadaire des BU (diffusion du lundi) ------------------------------------
+const { weekBounds } = require('../weekly-reports/weekly.service');
+const { synthese: weeklySynthese } = require('../weekly-reports/weekly.synthese');
+const { generateSynthesePdf } = require('../weekly-reports/weekly.pdf');
+
+async function synthese_bu_hebdo(schedule) {
+  // Semaine à diffuser = semaine civile écoulée (lundi → samedi précédant la semaine en cours).
+  const thisMonday = weekBounds(todayISO()).lundi;
+  const prev = new Date(thisMonday + 'T00:00:00Z');
+  prev.setUTCDate(prev.getUTCDate() - 7);
+  const semaineDu = prev.toISOString().slice(0, 10);
+
+  const data = await weeklySynthese({ semaineDu, visibleBU: null }); // toutes les BU (vision groupe)
+  const { semaine_du, semaine_au, rows, totals } = data;
+  const periodStr = `${fmtDate(semaine_du)} au ${fmtDate(semaine_au || semaine_du)}`;
+  const gnf = (n) => qty(n) + ' GNF';
+  const pct = (v) => (v == null ? '—' : `${v} %`);
+
+  let bodyHtml;
+  if (!rows.length) {
+    bodyHtml = `<p style="font-size:13px;color:#374151">Semaine du <strong>${periodStr}</strong>.</p>`
+      + `<p style="font-size:13px;color:#b45309"><strong>Aucun rapport de BU saisi</strong> pour cette semaine.</p>`;
+  } else {
+    const bodyRows = rows.map((r) => [
+      r.bu_nom, gnf(r.ca), pct(r.pct_ca), `${qty(r.volume)} ${r.volume_unite || ''}`.trim(),
+      gnf(r.tresorerie), qty(r.gasoil), r.alertes,
+    ]);
+    const footer = ['TOTAL GROUPE', gnf(totals.ca), pct(totals.pct_ca), '', gnf(totals.tresorerie), qty(totals.gasoil), totals.alertes];
+    bodyHtml = `<p style="font-size:13px;color:#374151">Synthèse des BU du Groupe CCG — semaine du <strong>${periodStr}</strong>.</p>`
+      + tableHtml('Indicateurs clés par BU', ['BU', 'CA', '% obj.', 'Volume', 'Trésorerie', 'Gasoil (L)', 'Alertes'], bodyRows, footer);
+  }
+
+  const attachments = [];
+  if (schedule.format === 'pdf') {
+    const buf = await generateSynthesePdf(data);
+    attachments.push({ filename: `Synthese_BU_${semaine_du}.pdf`, content: buf, contentType: 'application/pdf' });
+    bodyHtml += `<p style="font-size:12px;color:#6b7280;margin-top:10px">Synthèse détaillée en PDF jointe.</p>`;
+  }
+  return { subject: `Synthèse hebdomadaire des BU — semaine du ${periodStr}`, bodyHtml, attachments };
+}
+
+const GENERATORS = { production_bu, stock_bu, achats, synthese_bu_hebdo };
 const REPORT_TYPES = [
   { code: 'production_bu', libelle: 'Production par BU (avec courbe)' },
   { code: 'stock_bu', libelle: 'Stock par BU' },
   { code: 'achats', libelle: 'Achats (par statut / entité)' },
+  { code: 'synthese_bu_hebdo', libelle: 'Synthèse hebdomadaire des BU (diffusion du lundi)' },
 ];
 
 async function generateReport(code, schedule) {

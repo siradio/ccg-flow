@@ -32,6 +32,8 @@ export default function RapportHebdoDetail() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDlg, setConfirmDlg] = useState(null); // { text, onOk } — modale de confirmation in-app
+  const askConfirm = (text, onOk) => setConfirmDlg({ text, onOk });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -57,8 +59,10 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
-  const prefill = () => {
-    if (!confirm('Pré-remplir les sections Production et Stock depuis les données de la semaine ? Les colonnes issues des données seront mises à jour ; vos autres saisies sont conservées.')) return;
+  const prefill = () => askConfirm(
+    'Pré-remplir les sections Production et Stock depuis les données de la semaine ? Les colonnes issues des données seront mises à jour ; vos autres saisies sont conservées.',
+    () => runPrefill());
+  const runPrefill = () => {
     setBusy(true);
     client.post(`/weekly-reports/${id}/prefill`)
       .then((r) => {
@@ -109,8 +113,21 @@ export default function RapportHebdoDetail() {
         {canValidate && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/validate`)} style={{ ...btnPrimary, background: '#16a34a' }}>Valider</button>}
         <button type="button" disabled={busy} onClick={openPdf} style={btnGhost}>⭳ PDF</button>
         {editable && report.statut === 'brouillon' && (isSuperAdmin(user) || hasSubModuleLevel(user, SAISIE, 'edition')) &&
-          <button type="button" disabled={busy} onClick={() => { if (confirm('Supprimer ce brouillon ?')) act(`/weekly-reports/${id}`, 'delete'); }} style={{ ...btnGhost, color: '#dc2626', marginLeft: 'auto' }}>Supprimer</button>}
+          <button type="button" disabled={busy} onClick={() => askConfirm('Supprimer ce brouillon ?', () => act(`/weekly-reports/${id}`, 'delete'))} style={{ ...btnGhost, color: '#dc2626', marginLeft: 'auto' }}>Supprimer</button>}
       </div>
+
+      {confirmDlg && (
+        <div onClick={() => setConfirmDlg(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,27,51,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: 'var(--color-surface,#fff)', color: 'var(--color-text,#111)', borderRadius: 12, maxWidth: 440, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', padding: 22 }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: 17 }}>Confirmation</h3>
+            <p style={{ margin: '0 0 20px', fontSize: 14, lineHeight: 1.5, color: 'var(--color-text-muted,#4b5563)' }}>{confirmDlg.text}</p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmDlg(null)} style={btnGhost}>Annuler</button>
+              <button type="button" autoFocus onClick={() => { const fn = confirmDlg.onOk; setConfirmDlg(null); fn && fn(); }} style={btnPrimary}>Confirmer</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {report.sections.map((section) => (
         <Section key={section.key} section={section} editable={editable}
