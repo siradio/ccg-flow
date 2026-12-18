@@ -23,7 +23,13 @@ function critereLabel(r) {
       case 'ge': return r.valeur_min != null ? `≥ ${r.valeur_min}` : '—';
       case 'range': return `${n(r.valeur_min) ?? ''}–${n(r.valeur_max) ?? ''}`;
       case 'eq': return r.valeur_cible != null ? `= ${r.valeur_cible}${tol}` : '—';
-      default: return '—';
+      default:
+        // Comparateur non défini ('na') mais valeur d'acceptation saisie : on l'affiche quand même.
+        if (n(r.valeur_cible) != null) return `= ${n(r.valeur_cible)}${tol}`;
+        if (n(r.valeur_min) != null && n(r.valeur_max) != null) return `${n(r.valeur_min)}–${n(r.valeur_max)}`;
+        if (n(r.valeur_min) != null) return `≥ ${n(r.valeur_min)}`;
+        if (n(r.valeur_max) != null) return `≤ ${n(r.valeur_max)}`;
+        return '—';
     }
   }
   if (r.type_resultat === 'presence_absence') return r.comparateur === 'presence' ? 'présence requise' : 'absence requise';
