@@ -6,6 +6,10 @@ const {
 } = require('../../middleware/permissions');
 const { GABARITS } = require('./weekly.gabarits');
 const svc = require('./weekly.service');
+const { computeKpis, synthese } = require('./weekly.synthese');
+const { generateReportPdf, generateSynthesePdf } = require('./weekly.pdf');
+
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
 
 // Module « Rapport hebdomadaire BU ». Deux sous-modules :
 //   - rapports_hebdo.saisie   : saisie par la BU (cloisonnée : ne voit/édite que ses BU accordées).
@@ -62,6 +66,28 @@ router.get('/gabarits', requireAny, (req, res) => {
   res.json(GABARITS);
 });
 
+// --- Synthèse groupe d'une semaine (cloisonnée comme la liste) ---------------
+// Déclarée AVANT /:id pour ne pas être capturée par le paramètre d'id.
+function synthScope(user) { return canSeeAll(user) ? null : visibleBusinessUnitIds(user); }
+
+router.get('/synthese', requireAny, async (req, res, next) => {
+  try {
+    if (!isDate(req.query.semaine_du)) return res.status(400).json({ error: 'semaine_du requis (AAAA-MM-JJ).' });
+    res.json(await synthese({ semaineDu: req.query.semaine_du.slice(0, 10), visibleBU: synthScope(req.user) }));
+  } catch (e) { next(e); }
+});
+
+router.get('/synthese.pdf', requireAny, async (req, res, next) => {
+  try {
+    if (!isDate(req.query.semaine_du)) return res.status(400).json({ error: 'semaine_du requis (AAAA-MM-JJ).' });
+    const data = await synthese({ semaineDu: req.query.semaine_du.slice(0, 10), visibleBU: synthScope(req.user) });
+    const pdf = await generateSynthesePdf(data);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="synthese-groupe-${data.semaine_du}.pdf"`);
+    res.send(pdf);
+  } catch (e) { next(e); }
+});
+
 // --- Liste (cloisonnée) ------------------------------------------------------
 router.get('/', requireAny, async (req, res, next) => {
   try {
@@ -79,6 +105,17 @@ router.get('/', requireAny, async (req, res, next) => {
 router.get('/:id', requireAny, loadReport, async (req, res, next) => {
   try {
     res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+// --- PDF du rapport d'une BU -------------------------------------------------
+router.get('/:id/rapport.pdf', requireAny, loadReport, async (req, res, next) => {
+  try {
+    const full = await svc.getReport(req.report.id);
+    const pdf = await generateReportPdf(full, computeKpis(full));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="rapport-${full.bu_code}-${full.semaine_du}.pdf"`);
+    res.send(pdf);
   } catch (e) { next(e); }
 });
 

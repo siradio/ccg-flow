@@ -70,6 +70,14 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
+  const openPdf = () => {
+    setBusy(true);
+    client.get(`/weekly-reports/${id}/rapport.pdf`, { responseType: 'blob' })
+      .then((r) => { const url = URL.createObjectURL(r.data); window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000); })
+      .catch(() => setMsg({ type: 'error', text: 'Génération du PDF impossible.' }))
+      .finally(() => setBusy(false));
+  };
+
   const saveFixed = (section_key, line_key, data) => act(`/weekly-reports/${id}/lines/fixed`, 'put', { section_key, line_key, data });
   const saveRow = (lineId, data, libelle) => act(`/weekly-reports/${id}/rows/${lineId}`, 'put', { data, libelle });
   const addRow = (section_key) => act(`/weekly-reports/${id}/rows`, 'post', { section_key, data: {} });
@@ -99,7 +107,7 @@ export default function RapportHebdoDetail() {
         {editable && report.statut === 'brouillon' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/submit`)} style={btnPrimary}>Soumettre</button>}
         {editable && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/reopen`)} style={btnGhost}>Rouvrir (brouillon)</button>}
         {canValidate && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/validate`)} style={{ ...btnPrimary, background: '#16a34a' }}>Valider</button>}
-        <a href={`${client.defaults.baseURL}/weekly-reports/${id}/rapport.pdf`} target="_blank" rel="noreferrer" style={{ ...btnGhost, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', opacity: 0.6, pointerEvents: 'none' }} title="Bientôt disponible">PDF (bientôt)</a>
+        <button type="button" disabled={busy} onClick={openPdf} style={btnGhost}>⭳ PDF</button>
         {editable && report.statut === 'brouillon' && (isSuperAdmin(user) || hasSubModuleLevel(user, SAISIE, 'edition')) &&
           <button type="button" disabled={busy} onClick={() => { if (confirm('Supprimer ce brouillon ?')) act(`/weekly-reports/${id}`, 'delete'); }} style={{ ...btnGhost, color: '#dc2626', marginLeft: 'auto' }}>Supprimer</button>}
       </div>

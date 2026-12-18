@@ -15,6 +15,12 @@ const STATUTS = {
   valide:    { label: 'Validé',    bg: 'rgba(22,163,74,0.15)',   fg: '#16a34a' },
 };
 const d10 = (v) => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
+const gnf = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 0 }));
+const mondayOf = (dateStr) => {
+  const d = dateStr ? new Date(dateStr) : new Date();
+  const dow = d.getDay(); const diff = (dow === 0 ? -6 : 1 - dow);
+  d.setDate(d.getDate() + diff); return d.toISOString().slice(0, 10);
+};
 
 function Badge({ statut }) {
   const s = STATUTS[statut] || STATUTS.brouillon;
@@ -35,6 +41,10 @@ export default function RapportsHebdoList() {
   const [fBu, setFBu] = useState('');
   const [msg, setMsg] = useState(null);
   const [showNew, setShowNew] = useState(false);
+  const [view, setView] = useState('list'); // 'list' | 'synthese'
+  const [synthWeek, setSynthWeek] = useState(mondayOf());
+  const [synth, setSynth] = useState(null);
+  const [synthLoading, setSynthLoading] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -52,6 +62,21 @@ export default function RapportsHebdoList() {
     client.get('/weekly-reports/gabarits').then((r) => setGabarits(r.data)).catch(() => {});
   }, []);
   useEffect(load, [fStatut, fBu]);
+
+  const loadSynthese = () => {
+    setSynthLoading(true);
+    client.get('/weekly-reports/synthese', { params: { semaine_du: mondayOf(synthWeek) } })
+      .then((r) => setSynth(r.data))
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Synthèse indisponible.' }))
+      .finally(() => setSynthLoading(false));
+  };
+  useEffect(() => { if (view === 'synthese') loadSynthese(); }, [view, synthWeek]);
+
+  const openSynthesePdf = () => {
+    client.get('/weekly-reports/synthese.pdf', { params: { semaine_du: mondayOf(synthWeek) }, responseType: 'blob' })
+      .then((r) => { const url = URL.createObjectURL(r.data); window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000); })
+      .catch(() => setMsg({ type: 'error', text: 'PDF de synthèse impossible.' }));
+  };
 
   // BU que l'utilisateur peut saisir (pour le formulaire de création).
   const writableBus = useMemo(
@@ -75,8 +100,22 @@ export default function RapportsHebdoList() {
         )}
       </div>
 
+      {seeAll && (
+        <div style={{ display: 'inline-flex', gap: 4, background: 'rgba(128,128,128,0.12)', borderRadius: 12, padding: 4, marginBottom: 14 }}>
+          {[['list', 'Rapports'], ['synthese', 'Synthèse groupe']].map(([k, lbl]) => (
+            <button key={k} type="button" onClick={() => setView(k)}
+              style={{ border: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, fontSize: 13.5, padding: '7px 18px', borderRadius: 9,
+                background: view === k ? 'var(--color-primary,#4f46e5)' : 'transparent', color: view === k ? '#fff' : 'var(--color-text-muted,#6b7280)' }}>{lbl}</button>
+          ))}
+        </div>
+      )}
+
       {msg && <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 8, background: msg.type === 'error' ? 'rgba(220,38,38,0.1)' : 'rgba(22,163,74,0.1)', color: msg.type === 'error' ? '#dc2626' : '#16a34a' }}>{msg.text}</div>}
 
+      {view === 'synthese' ? (
+        <SyntheseView synth={synth} loading={synthLoading} week={synthWeek} setWeek={setSynthWeek} onPdf={openSynthesePdf} gabarits={gabarits} />
+      ) : (
+      <>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         <select value={fStatut} onChange={(e) => setFStatut(e.target.value)} style={selStyle}>
           <option value="">Tous les statuts</option>
@@ -123,6 +162,8 @@ export default function RapportsHebdoList() {
             </tbody>
           </table>
         </div>
+      )}
+      </>
       )}
 
       {showNew && (
@@ -175,6 +216,67 @@ function NewReportModal({ gabarits, writableBus, onClose, onCreated, onError }) 
           <button type="button" onClick={submit} disabled={saving} style={btnPrimary}>{saving ? 'Création…' : 'Créer'}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function SyntheseView({ synth, loading, week, setWeek, onPdf, gabarits }) {
+  const t = synth?.totals || {};
+  const rows = synth?.rows || [];
+  const pctColor = (p) => (p === null || p === undefined ? 'inherit' : (p >= 100 ? '#16a34a' : p >= 80 ? '#d97706' : '#dc2626'));
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+        <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text-muted,#6b7280)' }}>Semaine :</label>
+        <input type="date" value={week} onChange={(e) => setWeek(e.target.value)} style={selStyle} />
+        {synth?.semaine_au && <span style={{ color: 'var(--color-text-muted,#6b7280)', fontSize: 13.5 }}>du {d10(synth.semaine_du)} au {d10(synth.semaine_au)}</span>}
+        <button type="button" onClick={onPdf} disabled={!rows.length} style={{ ...btnGhost, marginLeft: 'auto' }}>⭳ Synthèse PDF</button>
+      </div>
+
+      {loading ? <p style={{ color: 'var(--color-text-muted,#6b7280)' }}>Chargement…</p> : rows.length === 0 ? (
+        <p style={{ color: 'var(--color-text-muted,#6b7280)' }}>Aucun rapport pour cette semaine.</p>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+            <thead>
+              <tr style={{ textAlign: 'left', color: 'var(--color-text-muted,#6b7280)', fontSize: 12 }}>
+                <th style={thStyle}>Business Unit</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>CA semaine</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Objectif CA</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>% CA</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Volume</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Trésorerie</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Gasoil (L)</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Alertes</th>
+              </tr>
+            </thead>
+            <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {rows.map((r) => (
+                <tr key={r.report_id} style={{ borderTop: '1px solid rgba(128,128,128,0.15)' }}>
+                  <td style={tdStyle}><strong>{r.bu_nom}</strong> <span style={{ color: 'var(--color-text-muted,#6b7280)' }}>({r.bu_code})</span></td>
+                  <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(r.ca)}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(r.objectif_ca)}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right', color: pctColor(r.pct_ca), fontWeight: 600 }}>{r.pct_ca === null ? '—' : `${r.pct_ca} %`}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(r.volume)} <span style={{ color: 'var(--color-text-muted,#6b7280)', fontSize: 11 }}>{r.volume_unite}</span></td>
+                  <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(r.tresorerie)}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(r.gasoil)}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right', color: r.alertes ? '#dc2626' : 'inherit', fontWeight: r.alertes ? 700 : 400 }}>{r.alertes || 0}</td>
+                </tr>
+              ))}
+              <tr style={{ borderTop: '2px solid rgba(128,128,128,0.4)', fontWeight: 700 }}>
+                <td style={tdStyle}>TOTAL GROUPE</td>
+                <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(t.ca)}</td>
+                <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(t.objectif_ca)}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', color: pctColor(t.pct_ca) }}>{t.pct_ca === null || t.pct_ca === undefined ? '—' : `${t.pct_ca} %`}</td>
+                <td style={tdStyle}></td>
+                <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(t.tresorerie)}</td>
+                <td style={{ ...tdStyle, textAlign: 'right' }}>{gnf(t.gasoil)}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', color: t.alertes ? '#dc2626' : 'inherit' }}>{t.alertes || 0}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
