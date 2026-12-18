@@ -249,8 +249,46 @@ async function touch(id, userId) {
   await run(`UPDATE weekly_reports SET updated_by = $2, updated_at = now() WHERE id = $1`, [id, userId || null]);
 }
 
+// Charge (ou recharge) les lignes de référence « comme dans Excel » dans un rapport EXISTANT.
+// Idempotent : une section répétable qui a déjà des lignes n'est pas touchée (pas de doublon) ;
+// les objectifs figés (ventes…) sont toujours (ré)appliqués s'ils sont encore vides.
+async function seedReferences(id, userId) {
+  const header = await getReportHeader(id);
+  if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
+  const seed = getBuSeed(header.bu_nom, header.bu_code, header.gabarit);
+  const summary = {};
+  if (!seed) return { report: await getReport(id), summary };
+  await withTransaction(async (tx) => {
+    for (const [sectionKey, patches] of Object.entries(seed.fixed || {})) {
+      for (const [lineKey, patch] of Object.entries(patches)) {
+        // N'écrase pas un objectif déjà saisi : ne pose que les clés encore absentes.
+        await tx.run(
+          `UPDATE weekly_report_lines SET data = $4::jsonb || data
+             WHERE report_id = $1 AND section_key = $2 AND line_key = $3`,
+          [id, sectionKey, lineKey, JSON.stringify(patch)]);
+      }
+    }
+    for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
+      const existing = await tx.all(
+        `SELECT 1 FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL LIMIT 1`,
+        [id, sectionKey]);
+      if (existing.length) { summary[sectionKey] = 0; continue; } // déjà des lignes → on ne touche pas
+      let ordre = 0;
+      for (const row of rows) {
+        await tx.run(
+          `INSERT INTO weekly_report_lines (report_id, section_key, line_key, ordre, libelle, data, source)
+           VALUES ($1,$2,NULL,$3,NULL,$4::jsonb,'reference')`,
+          [id, sectionKey, ordre++, JSON.stringify(row)]);
+      }
+      summary[sectionKey] = rows.length;
+    }
+  });
+  await touch(id, userId);
+  return { report: await getReport(id), summary };
+}
+
 module.exports = {
   weekBounds, listReports, getReportHeader, getReport, createReport,
   updateHeader, saveFixedLine, addRow, updateRow, deleteRow,
-  submit, reopen, validate, deleteReport, prefill,
+  submit, reopen, validate, deleteReport, prefill, seedReferences,
 };

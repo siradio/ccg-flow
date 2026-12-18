@@ -105,7 +105,7 @@ const BU_SEEDS = [
   },
   // ---------------- MAYONNAISE ----------------
   {
-    match: /mayonn/i, gabarit: 'production',
+    match: /mayo/i, gabarit: 'production',
     fixed: { ventes: { ca_facture: { objectif: 2260810391 } } },
     sections: {
       production: [
@@ -167,9 +167,15 @@ const BU_SEEDS = [
 ];
 
 // Renvoie le seed correspondant à la BU (nom/code) et au gabarit, ou null.
+// Appariement robuste : on filtre d'abord par gabarit. Négoce et immobilier n'ont
+// qu'un seul modèle → appliqué quel que soit le nom de la BU. La production a 4 BU
+// distinctes → on les départage par motif sur le nom/code (bu_lait, bu_yaourt…).
 function getBuSeed(buNom, buCode, gabarit) {
+  const candidates = BU_SEEDS.filter((s) => s.gabarit === gabarit);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
   const hay = `${buNom || ''} ${buCode || ''}`;
-  return BU_SEEDS.find((s) => s.gabarit === gabarit && s.match.test(hay)) || null;
+  return candidates.find((s) => s.match.test(hay)) || null;
 }
 
 module.exports = { getBuSeed };

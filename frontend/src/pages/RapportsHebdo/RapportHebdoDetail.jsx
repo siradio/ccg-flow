@@ -74,6 +74,18 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
+  const seedRefs = () => {
+    setBusy(true);
+    client.post(`/weekly-reports/${id}/seed-references`)
+      .then((r) => {
+        setReport(r.data.report);
+        const added = Object.values(r.data.summary || {}).reduce((a, v) => a + (Number(v) || 0), 0);
+        setMsg({ type: 'success', text: added ? `Lignes de référence chargées (${added}).` : 'Les lignes de référence sont déjà présentes (ou aucun modèle pour cette BU).' });
+      })
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Chargement des références impossible.' }))
+      .finally(() => setBusy(false));
+  };
+
   const openPdf = () => {
     setBusy(true);
     client.get(`/weekly-reports/${id}/rapport.pdf`, { responseType: 'blob' })
@@ -107,6 +119,7 @@ export default function RapportHebdoDetail() {
 
       {/* Barre d'actions */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '14px 0 20px' }}>
+        {editable && <button type="button" disabled={busy} onClick={seedRefs} style={{ ...btnGhost, borderColor: '#1d4ed8', color: '#1d4ed8' }} title="Produits, matières, articles, lots… comme dans le classeur">⊕ Charger les références</button>}
         {editable && report.gabarit !== 'immobilier' && <button type="button" disabled={busy} onClick={prefill} style={{ ...btnGhost, borderColor: 'var(--color-primary,#4f46e5)', color: 'var(--color-primary,#4f46e5)' }} title="Production & Stock de la semaine">⟳ Pré-remplir depuis les données</button>}
         {editable && report.statut === 'brouillon' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/submit`)} style={btnPrimary}>Soumettre</button>}
         {editable && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/reopen`)} style={btnGhost}>Rouvrir (brouillon)</button>}
