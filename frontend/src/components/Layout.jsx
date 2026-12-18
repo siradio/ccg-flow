@@ -109,6 +109,7 @@ export default function Layout() {
               section de gestion). L'accès s'attribue dans Admin → Utilisateurs (sous-modules dsi.*). */}
           {hasModuleAccess(user, 'dsi') && <NavLink to="/dsi" className={navClass} onClick={closeNav}><IconDsi /> {t('nav.dsi')}</NavLink>}
           {hasModuleAccess(user, 'qhse') && <NavLink to="/qhse" className={navClass} onClick={closeNav}><IconQhse /> {t('nav.qhse')}</NavLink>}
+          {hasModuleAccess(user, 'rapports_hebdo') && <NavLink to="/rapports-hebdo" className={navClass} onClick={closeNav}><IconChart /> {t('nav.weeklyReports')}</NavLink>}
           {(hasModuleAccess(user, 'referentiels') || hasModuleAccess(user, 'rh')) && <NavLink to="/referentials/sites" className={navClass} onClick={closeNav}><IconBook /> {t('nav.referentials')}</NavLink>}
           {/* RH : self-service ouvert à tout salarié (compte relié à une fiche employé) pour faire SES
               demandes ; les onglets de validation restent réservés aux rôles RH (gardés dans les pages). */}

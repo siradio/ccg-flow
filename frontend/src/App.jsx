@@ -72,6 +72,8 @@ import StockInventaires from './pages/Stock/StockInventaires';
 import StockImport from './pages/Stock/StockImport';
 import StockReleveJour from './pages/Stock/StockReleveJour';
 import ProductionReleve from './pages/Production/ProductionReleve';
+import RapportsHebdoList from './pages/RapportsHebdo/RapportsHebdoList';
+import RapportHebdoDetail from './pages/RapportsHebdo/RapportHebdoDetail';
 import CommerceIndex from './pages/Commerce/CommerceIndex';
 import TarifsPage from './pages/Commerce/TarifsPage';
 import CommandesList from './pages/Commerce/CommandesList';
@@ -272,6 +274,8 @@ export default function App() {
         <Route path="commerce/:type" element={<RequireModule subModule={['commerce.commerciaux', 'commerce.parametres']}><CommerceIndex /></RequireModule>} />
         <Route path="production/releve" element={<RequireModule subModule="production.releve"><ProductionReleve /></RequireModule>} />
         <Route path="production/suivi" element={<RequireModule subModule="production.suivi"><ProductionReleve /></RequireModule>} />
+        <Route path="rapports-hebdo" element={<RequireModule subModule={['rapports_hebdo.saisie', 'rapports_hebdo.synthese']}><RapportsHebdoList /></RequireModule>} />
+        <Route path="rapports-hebdo/:id" element={<RequireModule subModule={['rapports_hebdo.saisie', 'rapports_hebdo.synthese']}><RapportHebdoDetail /></RequireModule>} />
         <Route path="prices/historique" element={<RequireModule subModule="referentiels.prix"><PricesHistoryPage /></RequireModule>} />
         <Route path="prices/graphique" element={<RequireModule subModule="referentiels.prix"><PricesChartPage /></RequireModule>} />
         {/* Outils — générateurs natifs (carte de visite, signature e-mail), pré-remplis depuis le

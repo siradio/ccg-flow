@@ -1,0 +1,195 @@
+import { useEffect, useState, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import client from '../../api/client';
+import { useAuth, hasSubModuleLevel, isSuperAdmin, canWriteBusinessUnit } from '../../auth/AuthContext';
+
+// Écran de saisie d'un rapport hebdomadaire — rendu générique piloté par les sections du gabarit
+// renvoyées par l'API (champs saisis « jaunes » vs calculés « blancs » du classeur Excel).
+const SAISIE = 'rapports_hebdo.saisie';
+const SYNTHESE = 'rapports_hebdo.synthese';
+
+const d10 = (v) => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—');
+const fmt = (v) => (v === null || v === undefined || v === '' ? '—' : (typeof v === 'number' ? v.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : v));
+
+// Colonnes éditables d'une section (saisies) vs calculées (lecture seule).
+const isCalc = (col) => col.kind === 'calc';
+const isEditable = (col) => col.kind === 'input' || col.kind === 'const' || col.kind === 'label';
+// Une colonne est-elle numérique (pour l'alignement et la coercition) ?
+const TEXT_KEYS = new Set(['commentaire', 'matiere', 'article', 'categorie', 'unite', 'reference', 'produit', 'locataire', 'statut', 'lot', 'fin_bail', 'indicateur', 'mode_calcul', 'cible', 'sujet', 'impact', 'action', 'responsable', 'echeance', 'decision_dg', 'commande', 'fournisseur', 'date_arrivee', 'alerte']);
+const isNumericCol = (col) => !TEXT_KEYS.has(col.key);
+
+const STATUTS = {
+  brouillon: { label: 'Brouillon', bg: 'rgba(107,114,128,0.15)', fg: '#6b7280' },
+  soumis:    { label: 'Soumis',    bg: 'rgba(37,99,235,0.15)',   fg: '#2563eb' },
+  valide:    { label: 'Validé',    bg: 'rgba(22,163,74,0.15)',   fg: '#16a34a' },
+};
+
+export default function RapportHebdoDetail() {
+  const { id } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    client.get(`/weekly-reports/${id}`)
+      .then((r) => setReport(r.data))
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Chargement impossible.' }))
+      .finally(() => setLoading(false));
+  }, [id]);
+  useEffect(load, [load]);
+
+  if (loading) return <p style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)' }}>Chargement…</p>;
+  if (!report) return <p style={{ padding: 16 }}>{msg?.text || 'Rapport introuvable.'}</p>;
+
+  const canEditBase = (isSuperAdmin(user) || hasSubModuleLevel(user, SAISIE, 'edition')) && canWriteBusinessUnit(user, report.business_unit_id);
+  const editable = canEditBase && report.statut !== 'valide';
+  const canValidate = isSuperAdmin(user) || hasSubModuleLevel(user, SYNTHESE, 'edition');
+
+  const act = (path, method = 'post', body) => {
+    setBusy(true);
+    const req = method === 'delete' ? client.delete(path) : client[method](path, body);
+    req.then((r) => { if (r.data?.id) setReport(r.data); else navigate('/rapports-hebdo'); setMsg(null); })
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Action impossible.' }))
+      .finally(() => setBusy(false));
+  };
+
+  const saveFixed = (section_key, line_key, data) => act(`/weekly-reports/${id}/lines/fixed`, 'put', { section_key, line_key, data });
+  const saveRow = (lineId, data, libelle) => act(`/weekly-reports/${id}/rows/${lineId}`, 'put', { data, libelle });
+  const addRow = (section_key) => act(`/weekly-reports/${id}/rows`, 'post', { section_key, data: {} });
+  const delRow = (lineId) => act(`/weekly-reports/${id}/rows/${lineId}`, 'delete');
+
+  const st = STATUTS[report.statut] || STATUTS.brouillon;
+
+  return (
+    <div style={{ padding: '8px 4px', maxWidth: 1200 }}>
+      <button type="button" onClick={() => navigate('/rapports-hebdo')} style={{ ...btnGhost, marginBottom: 12 }}>← Retour</button>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22 }}>{report.bu_nom} <span style={{ color: 'var(--color-text-muted,#6b7280)', fontWeight: 400 }}>· {report.gabarit_def?.label}</span></h1>
+          <p style={{ margin: '4px 0 0', color: 'var(--color-text-muted,#6b7280)', fontSize: 14 }}>
+            Semaine du {d10(report.semaine_du)} au {d10(report.semaine_au)} · {report.jours_travailles} jours travaillés
+          </p>
+        </div>
+        <span style={{ background: st.bg, color: st.fg, fontWeight: 600, fontSize: 13, padding: '5px 14px', borderRadius: 20 }}>{st.label}</span>
+      </div>
+
+      {msg && <div style={{ margin: '12px 0', padding: '10px 14px', borderRadius: 8, background: msg.type === 'error' ? 'rgba(220,38,38,0.1)' : 'rgba(22,163,74,0.1)', color: msg.type === 'error' ? '#dc2626' : '#16a34a' }}>{msg.text}</div>}
+
+      {/* Barre d'actions */}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '14px 0 20px' }}>
+        {editable && report.statut === 'brouillon' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/submit`)} style={btnPrimary}>Soumettre</button>}
+        {editable && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/reopen`)} style={btnGhost}>Rouvrir (brouillon)</button>}
+        {canValidate && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/validate`)} style={{ ...btnPrimary, background: '#16a34a' }}>Valider</button>}
+        <a href={`${client.defaults.baseURL}/weekly-reports/${id}/rapport.pdf`} target="_blank" rel="noreferrer" style={{ ...btnGhost, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', opacity: 0.6, pointerEvents: 'none' }} title="Bientôt disponible">PDF (bientôt)</a>
+        {editable && report.statut === 'brouillon' && (isSuperAdmin(user) || hasSubModuleLevel(user, SAISIE, 'edition')) &&
+          <button type="button" disabled={busy} onClick={() => { if (confirm('Supprimer ce brouillon ?')) act(`/weekly-reports/${id}`, 'delete'); }} style={{ ...btnGhost, color: '#dc2626', marginLeft: 'auto' }}>Supprimer</button>}
+      </div>
+
+      {report.sections.map((section) => (
+        <Section key={section.key} section={section} editable={editable}
+          onSaveFixed={saveFixed} onSaveRow={saveRow} onAddRow={addRow} onDelRow={delRow} busy={busy} />
+      ))}
+    </div>
+  );
+}
+
+function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow, busy }) {
+  const isRepeat = section.type === 'repeat';
+  return (
+    <section style={{ marginBottom: 26, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 12, overflow: 'hidden' }}>
+      <header style={{ padding: '12px 16px', background: 'rgba(128,128,128,0.07)' }}>
+        <h2 style={{ margin: 0, fontSize: 16 }}>{section.titre}</h2>
+        {section.note && <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--color-text-muted,#6b7280)' }}>{section.note}</p>}
+      </header>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+          <thead>
+            <tr style={{ textAlign: 'left', color: 'var(--color-text-muted,#6b7280)', fontSize: 12 }}>
+              {!isRepeat && <th style={thCell}>Indicateur</th>}
+              {section.columns.map((c) => (
+                <th key={c.key} style={{ ...thCell, textAlign: isNumericCol(c) ? 'right' : 'left' }}>
+                  {c.label}{c.unit ? ` (${c.unit})` : ''}{isCalc(c) ? ' *' : ''}
+                </th>
+              ))}
+              {isRepeat && editable && <th style={thCell}></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {section.lines.map((line) => (
+              <Row key={line.id} section={section} line={line} isRepeat={isRepeat} editable={editable}
+                onSaveFixed={onSaveFixed} onSaveRow={onSaveRow} onDelRow={onDelRow} busy={busy} />
+            ))}
+            {isRepeat && section.lines.length === 0 && (
+              <tr><td colSpan={section.columns.length + 1} style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)', textAlign: 'center' }}>Aucune ligne.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {isRepeat && editable && (
+        <div style={{ padding: 10 }}>
+          <button type="button" disabled={busy} onClick={() => onAddRow(section.key)} style={{ ...btnGhost, fontSize: 13 }}>+ Ajouter une ligne</button>
+        </div>
+      )}
+      {section.columns.some(isCalc) && <p style={{ margin: 0, padding: '6px 16px', fontSize: 11.5, color: 'var(--color-text-muted,#6b7280)' }}>* champ calculé automatiquement</p>}
+    </section>
+  );
+}
+
+function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelRow, busy }) {
+  const [buf, setBuf] = useState(line.data || {});
+  useEffect(() => { setBuf(line.data || {}); }, [line.data]);
+
+  const commit = (nextBuf) => {
+    if (isRepeat) {
+      onSaveRow(line.id, nextBuf);
+    } else {
+      // Ne persister que les colonnes saisissables (valeur / objectif / commentaire).
+      const data = {};
+      for (const c of section.columns) if (isEditable(c)) data[c.key] = nextBuf[c.key];
+      onSaveFixed(section.key, line.line_key, data);
+    }
+  };
+  const onChange = (key, val) => setBuf((b) => ({ ...b, [key]: val }));
+  const onBlur = () => commit(buf);
+
+  return (
+    <tr style={{ borderTop: '1px solid rgba(128,128,128,0.15)' }}>
+      {!isRepeat && <td style={{ ...tdCell, fontWeight: 500 }}>{line.libelle}</td>}
+      {section.columns.map((c) => {
+        const calc = isCalc(c);
+        const numeric = isNumericCol(c);
+        const val = buf[c.key];
+        if (calc || !editable || !isEditable(c)) {
+          return <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', color: calc ? 'var(--color-text-muted,#6b7280)' : 'inherit', fontVariantNumeric: 'tabular-nums' }}>{fmt(val)}</td>;
+        }
+        return (
+          <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left' }}>
+            <input
+              type={numeric ? 'number' : 'text'}
+              value={val ?? ''}
+              onChange={(e) => onChange(c.key, numeric ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
+              onBlur={onBlur}
+              disabled={busy}
+              style={{ width: numeric ? 110 : '100%', minWidth: numeric ? 90 : 120, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(128,128,128,0.3)', background: 'var(--color-surface,#fff)', color: 'inherit', font: 'inherit', fontSize: 13, textAlign: numeric ? 'right' : 'left' }}
+            />
+          </td>
+        );
+      })}
+      {isRepeat && editable && (
+        <td style={{ ...tdCell, textAlign: 'right' }}>
+          <button type="button" disabled={busy} onClick={() => onDelRow(line.id)} title="Supprimer" style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontSize: 16 }}>×</button>
+        </td>
+      )}
+    </tr>
+  );
+}
+
+const thCell = { padding: '9px 10px' };
+const tdCell = { padding: '7px 10px' };
+const btnGhost = { border: '1px solid rgba(128,128,128,0.35)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 600, padding: '9px 16px', borderRadius: 9, font: 'inherit' };
+const btnPrimary = { border: 'none', background: 'var(--color-primary,#4f46e5)', color: '#fff', cursor: 'pointer', fontWeight: 600, padding: '9px 18px', borderRadius: 9, font: 'inherit' };
