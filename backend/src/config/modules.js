@@ -137,6 +137,13 @@ const MODULES = [
       { key: 'qhse.mpem_dashboard', label: 'Contrôle MP/EM — tableau de bord' },
     ],
   },
+  {
+    key: 'rapports_hebdo', label: 'Rapport hebdomadaire BU',
+    subModules: [
+      { key: 'rapports_hebdo.saisie', label: 'Saisie du rapport (par BU)' },
+      { key: 'rapports_hebdo.synthese', label: 'Synthèse groupe & vision transverse (Direction)' },
+    ],
+  },
   { key: 'liens', label: 'Liens utiles', subModules: [] },
   {
     key: 'referentiels', label: 'Référentiels',

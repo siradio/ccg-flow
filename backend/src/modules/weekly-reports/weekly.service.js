@@ -1,0 +1,176 @@
+// =============================================================================
+// Service du module « Rapport hebdomadaire BU ».
+// En-tête (weekly_reports) + lignes (weekly_report_lines). Les gabarits (sections,
+// colonnes, formules) sont en code (weekly.gabarits.js) ; le calcul des champs dérivés
+// est fait à la LECTURE (weekly.compute.js) — la base ne stocke que les saisies.
+// =============================================================================
+const { all, one, run, withTransaction } = require('../../db');
+const { getGabarit } = require('./weekly.gabarits');
+const { computeSection } = require('./weekly.compute');
+
+const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
+
+// Lundi (début) et samedi (fin) de la semaine contenant `dateStr`.
+function weekBounds(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  const dow = d.getUTCDay(); // 0=dim..6=sam
+  const diffToMonday = (dow === 0 ? -6 : 1 - dow);
+  const monday = new Date(d); monday.setUTCDate(d.getUTCDate() + diffToMonday);
+  const saturday = new Date(monday); saturday.setUTCDate(monday.getUTCDate() + 5);
+  const iso = (x) => x.toISOString().slice(0, 10);
+  return { lundi: iso(monday), samedi: iso(saturday) };
+}
+
+// ---- Lecture -----------------------------------------------------------------
+async function listReports({ visibleBU = null, businessUnitId = null, semaineDu = null, statut = null } = {}) {
+  const where = [];
+  const params = [];
+  if (visibleBU !== null) { params.push(visibleBU); where.push(`r.business_unit_id = ANY($${params.length}::int[])`); }
+  if (businessUnitId) { params.push(businessUnitId); where.push(`r.business_unit_id = $${params.length}`); }
+  if (isDate(semaineDu)) { params.push(semaineDu.slice(0, 10)); where.push(`r.semaine_du = $${params.length}`); }
+  if (statut) { params.push(statut); where.push(`r.statut = $${params.length}`); }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  return all(
+    `SELECT r.*, bu.code AS bu_code, bu.nom AS bu_nom,
+            NULLIF(TRIM(CONCAT(us.prenom, ' ', us.nom)), '') AS soumis_par_nom
+     FROM weekly_reports r
+     JOIN business_units bu ON bu.id = r.business_unit_id
+     LEFT JOIN users us ON us.id = r.soumis_par
+     ${clause}
+     ORDER BY r.semaine_du DESC, bu.nom`, params);
+}
+
+async function getReportHeader(id) {
+  return one(
+    `SELECT r.*, bu.code AS bu_code, bu.nom AS bu_nom
+     FROM weekly_reports r JOIN business_units bu ON bu.id = r.business_unit_id
+     WHERE r.id = $1`, [id]);
+}
+
+// Rapport complet : en-tête + gabarit + sections avec lignes calculées.
+async function getReport(id) {
+  const header = await getReportHeader(id);
+  if (!header) return null;
+  const gabarit = getGabarit(header.gabarit);
+  const rawLines = await all(
+    `SELECT * FROM weekly_report_lines WHERE report_id = $1 ORDER BY section_key, ordre, id`, [id]);
+  const jours = header.jours_travailles || 6;
+  const sections = (gabarit?.sections || []).map((section) => {
+    const lines = rawLines
+      .filter((l) => l.section_key === section.key)
+      .map((l) => ({ id: l.id, line_key: l.line_key, ordre: l.ordre, libelle: l.libelle, source: l.source, data: l.data || {} }));
+    computeSection(section, lines, jours);
+    return { ...section, lines };
+  });
+  return { ...header, gabarit_def: { key: gabarit?.key, label: gabarit?.label }, sections };
+}
+
+// ---- Création (seed des lignes figées depuis le gabarit) ---------------------
+async function createReport({ business_unit_id, gabarit, semaine_du, jours_travailles, directeur, userId }) {
+  const def = getGabarit(gabarit);
+  if (!def) throw Object.assign(new Error('Gabarit inconnu.'), { status: 400 });
+  if (!isDate(semaine_du)) throw Object.assign(new Error('Semaine invalide.'), { status: 400 });
+  const { lundi, samedi } = weekBounds(semaine_du.slice(0, 10));
+  const jours = Number(jours_travailles) || 6;
+  return withTransaction(async (tx) => {
+    const existing = await tx.one(
+      `SELECT id FROM weekly_reports WHERE business_unit_id = $1 AND semaine_du = $2`, [business_unit_id, lundi]);
+    if (existing) throw Object.assign(new Error('Un rapport existe déjà pour cette BU et cette semaine.'), { status: 409 });
+    const ins = await tx.one(
+      `INSERT INTO weekly_reports (business_unit_id, gabarit, semaine_du, semaine_au, jours_travailles, directeur, created_by, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id`,
+      [business_unit_id, gabarit, lundi, samedi, jours, directeur || null, userId]);
+    const reportId = ins.id;
+    // Seed des lignes figées (sections fixed) : une ligne par indicateur, avec objectif préréférencé.
+    for (const section of def.sections) {
+      if (section.type !== 'fixed') continue;
+      let ordre = 0;
+      for (const line of section.lines) {
+        const data = {};
+        if (line.objectif !== undefined && line.objectif !== null) data.objectif = line.objectif;
+        await tx.run(
+          `INSERT INTO weekly_report_lines (report_id, section_key, line_key, ordre, libelle, data)
+           VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+          [reportId, section.key, line.line_key, ordre++, line.libelle, JSON.stringify(data)]);
+      }
+    }
+    return reportId;
+  });
+}
+
+// ---- Mise à jour en-tête -----------------------------------------------------
+async function updateHeader(id, { directeur, jours_travailles, commentaire, userId }) {
+  await run(
+    `UPDATE weekly_reports SET directeur = COALESCE($2, directeur),
+       jours_travailles = COALESCE($3, jours_travailles),
+       commentaire = COALESCE($4, commentaire), updated_by = $5, updated_at = now()
+     WHERE id = $1`,
+    [id, directeur ?? null, num(jours_travailles), commentaire ?? null, userId]);
+}
+
+// ---- Enregistrement des valeurs d'une ligne figée ----------------------------
+async function saveFixedLine(id, { section_key, line_key, data, userId }) {
+  await run(
+    `UPDATE weekly_report_lines SET data = $4::jsonb, source = 'manuel', updated_at = now()
+     WHERE report_id = $1 AND section_key = $2 AND line_key = $3`,
+    [id, section_key, line_key, JSON.stringify(data || {})]);
+  await touch(id, userId);
+}
+
+// ---- Lignes libres (sections répétables) -------------------------------------
+async function addRow(id, { section_key, libelle, data, userId }) {
+  const ord = await one(
+    `SELECT COALESCE(MAX(ordre), -1) + 1 AS n FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2`,
+    [id, section_key]);
+  const row = await one(
+    `INSERT INTO weekly_report_lines (report_id, section_key, line_key, ordre, libelle, data)
+     VALUES ($1,$2,NULL,$3,$4,$5::jsonb) RETURNING id`,
+    [id, section_key, ord.n, libelle || null, JSON.stringify(data || {})]);
+  await touch(id, userId);
+  return row.id;
+}
+
+async function updateRow(id, lineId, { libelle, data, userId }) {
+  await run(
+    `UPDATE weekly_report_lines SET libelle = COALESCE($3, libelle), data = $4::jsonb, updated_at = now()
+     WHERE id = $2 AND report_id = $1 AND line_key IS NULL`,
+    [id, lineId, libelle ?? null, JSON.stringify(data || {})]);
+  await touch(id, userId);
+}
+
+async function deleteRow(id, lineId, userId) {
+  await run(`DELETE FROM weekly_report_lines WHERE id = $2 AND report_id = $1 AND line_key IS NULL`, [id, lineId]);
+  await touch(id, userId);
+}
+
+// ---- Transitions de statut ---------------------------------------------------
+async function submit(id, userId) {
+  await run(
+    `UPDATE weekly_reports SET statut = 'soumis', soumis_par = $2, soumis_le = now(), updated_by = $2, updated_at = now()
+     WHERE id = $1 AND statut = 'brouillon'`, [id, userId]);
+}
+async function reopen(id, userId) {
+  await run(
+    `UPDATE weekly_reports SET statut = 'brouillon', soumis_par = NULL, soumis_le = NULL, updated_by = $2, updated_at = now()
+     WHERE id = $1 AND statut = 'soumis'`, [id, userId]);
+}
+async function validate(id, userId) {
+  await run(
+    `UPDATE weekly_reports SET statut = 'valide', valide_par = $2, valide_le = now(), updated_by = $2, updated_at = now()
+     WHERE id = $1 AND statut = 'soumis'`, [id, userId]);
+}
+
+async function deleteReport(id) {
+  await run(`DELETE FROM weekly_reports WHERE id = $1`, [id]);
+}
+
+async function touch(id, userId) {
+  await run(`UPDATE weekly_reports SET updated_by = $2, updated_at = now() WHERE id = $1`, [id, userId || null]);
+}
+
+module.exports = {
+  weekBounds, listReports, getReportHeader, getReport, createReport,
+  updateHeader, saveFixedLine, addRow, updateRow, deleteRow,
+  submit, reopen, validate, deleteReport,
+};

@@ -1,0 +1,177 @@
+const express = require('express');
+const { requireAuth } = require('../../middleware/auth');
+const {
+  requireSubModule, hasSubModuleLevel, isSuperAdmin,
+  canWriteBusinessUnit, visibleBusinessUnitIds,
+} = require('../../middleware/permissions');
+const { GABARITS } = require('./weekly.gabarits');
+const svc = require('./weekly.service');
+
+// Module « Rapport hebdomadaire BU ». Deux sous-modules :
+//   - rapports_hebdo.saisie   : saisie par la BU (cloisonnée : ne voit/édite que ses BU accordées).
+//   - rapports_hebdo.synthese : vision transverse (toutes BU + synthèse groupe) — Direction/Admin.
+const router = express.Router();
+router.use(requireAuth);
+
+const SAISIE = 'rapports_hebdo.saisie';
+const SYNTHESE = 'rapports_hebdo.synthese';
+
+// L'utilisateur a-t-il la vision transverse (toutes BU) ?
+const canSeeAll = (user) => isSuperAdmin(user) || hasSubModuleLevel(user, SYNTHESE, 'consultation');
+// Accès (consultation) au module, par l'un ou l'autre sous-module.
+const requireAny = (req, res, next) => {
+  if (canSeeAll(req.user) || hasSubModuleLevel(req.user, SAISIE, 'consultation')) return next();
+  return res.status(403).json({ error: 'Accès refusé au module Rapport hebdomadaire.' });
+};
+
+// Un rapport est-il visible par l'utilisateur ? (transverse → tout ; sinon → ses BU)
+function reportVisible(user, buId) {
+  if (canSeeAll(user)) return true;
+  const visible = visibleBusinessUnitIds(user);
+  return visible === null || visible.includes(Number(buId));
+}
+
+// Charge l'en-tête et vérifie la visibilité ; pose req.report.
+async function loadReport(req, res, next) {
+  try {
+    const header = await svc.getReportHeader(Number(req.params.id));
+    if (!header) return res.status(404).json({ error: 'Rapport introuvable.' });
+    if (!reportVisible(req.user, header.business_unit_id)) return res.status(403).json({ error: 'Accès refusé à ce rapport.' });
+    req.report = header;
+    next();
+  } catch (e) { next(e); }
+}
+
+// Droit d'écriture sur le rapport : niveau édition sur la saisie ET droit sur la BU.
+function canEditReport(req, res, next) {
+  const r = req.report;
+  if (r.statut === 'valide' && !isSuperAdmin(req.user)) {
+    return res.status(409).json({ error: 'Rapport validé — non modifiable.' });
+  }
+  if (!hasSubModuleLevel(req.user, SAISIE, 'edition') && !isSuperAdmin(req.user)) {
+    return res.status(403).json({ error: 'Niveau « édition » requis sur la saisie.' });
+  }
+  if (!canWriteBusinessUnit(req.user, r.business_unit_id)) {
+    return res.status(403).json({ error: 'Vous ne pouvez pas saisir pour cette Business Unit.' });
+  }
+  next();
+}
+
+// --- Catalogue des gabarits (pour les formulaires front) ---------------------
+router.get('/gabarits', requireAny, (req, res) => {
+  res.json(GABARITS);
+});
+
+// --- Liste (cloisonnée) ------------------------------------------------------
+router.get('/', requireAny, async (req, res, next) => {
+  try {
+    const visibleBU = canSeeAll(req.user) ? null : visibleBusinessUnitIds(req.user);
+    res.json(await svc.listReports({
+      visibleBU,
+      businessUnitId: req.query.business_unit_id ? Number(req.query.business_unit_id) : null,
+      semaineDu: req.query.semaine_du || null,
+      statut: req.query.statut || null,
+    }));
+  } catch (e) { next(e); }
+});
+
+// --- Détail complet ----------------------------------------------------------
+router.get('/:id', requireAny, loadReport, async (req, res, next) => {
+  try {
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+// --- Création ----------------------------------------------------------------
+router.post('/', requireSubModule(SAISIE, 'ajout'), async (req, res, next) => {
+  try {
+    const buId = Number(req.body.business_unit_id);
+    if (!buId) return res.status(400).json({ error: 'business_unit_id requis.' });
+    if (!canWriteBusinessUnit(req.user, buId)) return res.status(403).json({ error: 'Vous ne pouvez pas saisir pour cette Business Unit.' });
+    const id = await svc.createReport({
+      business_unit_id: buId,
+      gabarit: req.body.gabarit,
+      semaine_du: req.body.semaine_du,
+      jours_travailles: req.body.jours_travailles,
+      directeur: req.body.directeur,
+      userId: req.user.id,
+    });
+    res.status(201).json(await svc.getReport(id));
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
+// --- En-tête -----------------------------------------------------------------
+router.patch('/:id', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    await svc.updateHeader(req.report.id, { ...req.body, userId: req.user.id });
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+// --- Valeurs d'une ligne figée ----------------------------------------------
+router.put('/:id/lines/fixed', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    const { section_key, line_key, data } = req.body;
+    if (!section_key || !line_key) return res.status(400).json({ error: 'section_key et line_key requis.' });
+    await svc.saveFixedLine(req.report.id, { section_key, line_key, data, userId: req.user.id });
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+// --- Lignes libres (sections répétables) -------------------------------------
+router.post('/:id/rows', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    const { section_key, libelle, data } = req.body;
+    if (!section_key) return res.status(400).json({ error: 'section_key requis.' });
+    await svc.addRow(req.report.id, { section_key, libelle, data, userId: req.user.id });
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+router.put('/:id/rows/:lineId', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    await svc.updateRow(req.report.id, Number(req.params.lineId), { ...req.body, userId: req.user.id });
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+router.delete('/:id/rows/:lineId', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    await svc.deleteRow(req.report.id, Number(req.params.lineId), req.user.id);
+    res.json(await svc.getReport(req.report.id));
+  } catch (e) { next(e); }
+});
+
+// --- Transitions de statut ---------------------------------------------------
+router.post('/:id/submit', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try { await svc.submit(req.report.id, req.user.id); res.json(await svc.getReport(req.report.id)); }
+  catch (e) { next(e); }
+});
+router.post('/:id/reopen', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try { await svc.reopen(req.report.id, req.user.id); res.json(await svc.getReport(req.report.id)); }
+  catch (e) { next(e); }
+});
+// Validation = acte de la Direction (vision transverse).
+router.post('/:id/validate', requireSubModule(SYNTHESE, 'edition'), loadReport, async (req, res, next) => {
+  try { await svc.validate(req.report.id, req.user.id); res.json(await svc.getReport(req.report.id)); }
+  catch (e) { next(e); }
+});
+
+// --- Suppression (auteur BU tant que brouillon, ou super_admin) --------------
+router.delete('/:id', requireAny, loadReport, async (req, res, next) => {
+  try {
+    if (!isSuperAdmin(req.user)) {
+      if (req.report.statut !== 'brouillon') return res.status(409).json({ error: 'Seuls les brouillons sont supprimables.' });
+      if (!hasSubModuleLevel(req.user, SAISIE, 'edition') || !canWriteBusinessUnit(req.user, req.report.business_unit_id)) {
+        return res.status(403).json({ error: 'Suppression non autorisée.' });
+      }
+    }
+    await svc.deleteReport(req.report.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+module.exports = router;
