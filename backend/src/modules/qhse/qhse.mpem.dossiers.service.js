@@ -25,7 +25,16 @@ function conformite(r) {
         return okMin && okMax ? 'conforme' : 'non_conforme';
       }
       case 'eq': return cible != null ? (Math.abs(v - cible) <= tol ? 'conforme' : 'non_conforme') : 'a_verifier';
-      default: return 'a_verifier';
+      default:
+        // Comparateur non défini ('na') : si une valeur d'acceptation a été saisie, on la prend
+        // en compte (cible → égalité ± tolérance ; min/max → plage) ; sinon verdict manuel.
+        if (cible != null) return Math.abs(v - cible) <= tol ? 'conforme' : 'non_conforme';
+        if (min != null || max != null) {
+          const okMin = min == null || v >= min - tol;
+          const okMax = max == null || v <= max + tol;
+          return okMin && okMax ? 'conforme' : 'non_conforme';
+        }
+        return 'a_verifier';
     }
   }
   if (type === 'presence_absence') {
@@ -155,12 +164,20 @@ async function saveResultats(dossierId, rows) {
   return withTransaction(async (tx) => {
     for (const r of list) {
       if (!r.id) continue;
-      const conf = conformite(r);
+      // Le critère d'acceptation est figé en base (snapshot du plan) ; le payload front ne porte
+      // que le résultat saisi (+ un verdict manuel pour les paramètres qualitatifs), PAS les
+      // champs du critère (type_resultat, comparateur, valeur_cible/min/max…). On recalcule donc
+      // la conformité sur la ligne STOCKÉE fusionnée au résultat saisi — sinon la conformité des
+      // paramètres numériques / présence-absence ne se recalculait jamais.
+      const stored = await tx.one('SELECT * FROM qhse_mpem_dossier_resultats WHERE id=$1 AND dossier_id=$2', [Number(r.id), Number(dossierId)]);
+      if (!stored) continue;
+      const merged = { ...stored, resultat_valeur: nn(r.resultat_valeur), resultat_texte: nn(r.resultat_texte), conformite: r.conformite };
+      const conf = conformite(merged);
       await tx.run(
         `UPDATE qhse_mpem_dossier_resultats
             SET resultat_valeur=$1, resultat_texte=$2, conformite=$3, analyste=$4, date_resultat=$5, observation=$6
           WHERE id=$7 AND dossier_id=$8`,
-        [nn(r.resultat_valeur), nn(r.resultat_texte), conf, nn(r.analyste), nn(r.date_resultat), nn(r.observation), Number(r.id), Number(dossierId)]);
+        [merged.resultat_valeur, merged.resultat_texte, conf, nn(r.analyste), nn(r.date_resultat), nn(r.observation), Number(r.id), Number(dossierId)]);
     }
     await tx.run('UPDATE qhse_mpem_dossiers SET updated_at=now() WHERE id=$1', [Number(dossierId)]);
     return tx.all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id=$1 ORDER BY nature, ordre, id', [Number(dossierId)]);
