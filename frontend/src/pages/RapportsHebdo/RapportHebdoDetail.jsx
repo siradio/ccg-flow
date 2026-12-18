@@ -148,7 +148,7 @@ function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
           <thead>
-            <tr style={{ textAlign: 'left', color: 'var(--color-text-muted,#6b7280)', fontSize: 12, background: COLHEAD_BG }}>
+            <tr style={{ textAlign: 'left', color: 'var(--color-text,#0f1b33)', fontSize: 12.5, fontWeight: 700, background: COLHEAD_BG, borderBottom: '2px solid rgba(29,78,216,0.55)' }}>
               {!isRepeat && <th style={thCell}>Indicateur</th>}
               {section.columns.map((c) => (
                 <th key={c.key} style={{ ...thCell, textAlign: isNumericCol(c) ? 'right' : 'left' }}>
@@ -232,7 +232,7 @@ function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelR
 
 // Couleurs reprises du classeur Excel : bandeau d'en-tête bleu, cases saisies jaunes, calculées grises.
 const HEADER_BG = '#1d4ed8';
-const COLHEAD_BG = 'rgba(29,78,216,0.10)';
+const COLHEAD_BG = 'rgba(29,78,216,0.18)';
 const YELLOW_BG = '#fef9c3';
 const CALC_BG = 'rgba(128,128,128,0.06)';
 const thCell = { padding: '9px 10px' };
