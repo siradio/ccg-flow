@@ -156,7 +156,12 @@ async function generatePlan(dossierId, specId) {
 }
 
 async function listResultats(dossierId) {
-  return all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id = $1 ORDER BY nature, ordre, id', [Number(dossierId)]);
+  const rows = await all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id = $1 ORDER BY nature, ordre, id', [Number(dossierId)]);
+  // La conformité est RECALCULÉE à la lecture à partir du critère figé + du résultat saisi : la
+  // colonne stockée n'est qu'un cache (mis à jour à l'enregistrement). Garantit un affichage juste
+  // (détail + PDF) même pour les dossiers saisis avant la correction du recalcul. Les paramètres
+  // qualitatifs conservent leur verdict manuel (conformite() renvoie la valeur stockée).
+  return rows.map(r => ({ ...r, conformite: conformite(r) }));
 }
 
 async function saveResultats(dossierId, rows) {
@@ -189,7 +194,9 @@ async function saveResultats(dossierId, rows) {
 async function validerAnalyses(dossierId) {
   const d = await one('SELECT * FROM qhse_mpem_dossiers WHERE id=$1', [Number(dossierId)]);
   if (!d) return null;
-  const rows = await all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id=$1', [Number(dossierId)]);
+  // Conformité recalculée à la lecture (critère figé + résultat), cohérente avec l'affichage.
+  const rows = (await all('SELECT * FROM qhse_mpem_dossier_resultats WHERE dossier_id=$1', [Number(dossierId)]))
+    .map(r => ({ ...r, conformite: conformite(r) }));
   const oblig = rows.filter(r => r.obligatoire !== false);
   let verdict;
   if (oblig.some(r => r.conformite === 'non_conforme')) verdict = 'non_conforme';
