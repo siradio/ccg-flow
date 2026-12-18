@@ -57,6 +57,19 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
+  const prefill = () => {
+    if (!confirm('Pré-remplir les sections Production et Stock depuis les données de la semaine ? Les colonnes issues des données seront mises à jour ; vos autres saisies sont conservées.')) return;
+    setBusy(true);
+    client.post(`/weekly-reports/${id}/prefill`)
+      .then((r) => {
+        setReport(r.data.report);
+        const parts = Object.entries(r.data.summary || {}).map(([k, v]) => `${k} : ${v} ligne(s)`);
+        setMsg({ type: 'success', text: parts.length ? `Pré-rempli — ${parts.join(' · ')}.` : 'Aucune donnée à pré-remplir sur cette semaine.' });
+      })
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Pré-remplissage impossible.' }))
+      .finally(() => setBusy(false));
+  };
+
   const saveFixed = (section_key, line_key, data) => act(`/weekly-reports/${id}/lines/fixed`, 'put', { section_key, line_key, data });
   const saveRow = (lineId, data, libelle) => act(`/weekly-reports/${id}/rows/${lineId}`, 'put', { data, libelle });
   const addRow = (section_key) => act(`/weekly-reports/${id}/rows`, 'post', { section_key, data: {} });
@@ -82,6 +95,7 @@ export default function RapportHebdoDetail() {
 
       {/* Barre d'actions */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '14px 0 20px' }}>
+        {editable && report.gabarit !== 'immobilier' && <button type="button" disabled={busy} onClick={prefill} style={{ ...btnGhost, borderColor: 'var(--color-primary,#4f46e5)', color: 'var(--color-primary,#4f46e5)' }} title="Production & Stock de la semaine">⟳ Pré-remplir depuis les données</button>}
         {editable && report.statut === 'brouillon' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/submit`)} style={btnPrimary}>Soumettre</button>}
         {editable && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/reopen`)} style={btnGhost}>Rouvrir (brouillon)</button>}
         {canValidate && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/validate`)} style={{ ...btnPrimary, background: '#16a34a' }}>Valider</button>}

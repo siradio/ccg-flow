@@ -7,6 +7,7 @@
 const { all, one, run, withTransaction } = require('../../db');
 const { getGabarit } = require('./weekly.gabarits');
 const { computeSection } = require('./weekly.compute');
+const { buildPrefill } = require('./weekly.prefill');
 
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
@@ -165,6 +166,52 @@ async function deleteReport(id) {
   await run(`DELETE FROM weekly_reports WHERE id = $1`, [id]);
 }
 
+// ---- Pré-remplissage depuis les données existantes --------------------------
+// Alimente les sections répétables (production, stocks, ventes…) à partir des modules
+// Production et Stock. Idempotent : les lignes auto sont repérées par data.product_id et
+// mises à jour (les colonnes saisies manuellement, hors source, sont préservées).
+// Renvoie un récapitulatif { section_key: nb_lignes } pour information.
+async function prefill(id, userId) {
+  const header = await getReportHeader(id);
+  if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
+  const bySection = await buildPrefill(header.gabarit, header.business_unit_id, header.semaine_du, header.semaine_au);
+  const srcTag = (sectionKey) => (sectionKey === 'production' ? 'auto:production' : 'auto:stock');
+  const summary = {};
+  await withTransaction(async (tx) => {
+    for (const [sectionKey, rows] of Object.entries(bySection)) {
+      const existing = await tx.all(
+        `SELECT id, data FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL`,
+        [id, sectionKey]);
+      const byPid = new Map();
+      for (const e of existing) {
+        const pid = e.data && e.data.product_id;
+        if (pid !== undefined && pid !== null) byPid.set(Number(pid), e);
+      }
+      const maxOrd = await tx.one(
+        `SELECT COALESCE(MAX(ordre), -1) AS n FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2`,
+        [id, sectionKey]);
+      let ordre = (maxOrd?.n ?? -1) + 1;
+      for (const r of rows) {
+        const found = byPid.get(Number(r.product_id));
+        if (found) {
+          const merged = { ...(found.data || {}), ...r }; // la source écrase ses colonnes, garde le reste
+          await tx.run(
+            `UPDATE weekly_report_lines SET data = $3::jsonb, source = $4, updated_at = now() WHERE id = $2 AND report_id = $1`,
+            [id, found.id, JSON.stringify(merged), srcTag(sectionKey)]);
+        } else {
+          await tx.run(
+            `INSERT INTO weekly_report_lines (report_id, section_key, line_key, ordre, libelle, data, source)
+             VALUES ($1,$2,NULL,$3,NULL,$4::jsonb,$5)`,
+            [id, sectionKey, ordre++, JSON.stringify(r), srcTag(sectionKey)]);
+        }
+      }
+      summary[sectionKey] = rows.length;
+    }
+    await tx.run(`UPDATE weekly_reports SET updated_by = $2, updated_at = now() WHERE id = $1`, [id, userId || null]);
+  });
+  return summary;
+}
+
 async function touch(id, userId) {
   await run(`UPDATE weekly_reports SET updated_by = $2, updated_at = now() WHERE id = $1`, [id, userId || null]);
 }
@@ -172,5 +219,5 @@ async function touch(id, userId) {
 module.exports = {
   weekBounds, listReports, getReportHeader, getReport, createReport,
   updateHeader, saveFixedLine, addRow, updateRow, deleteRow,
-  submit, reopen, validate, deleteReport,
+  submit, reopen, validate, deleteReport, prefill,
 };

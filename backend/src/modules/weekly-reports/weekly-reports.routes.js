@@ -160,6 +160,17 @@ router.post('/:id/validate', requireSubModule(SYNTHESE, 'edition'), loadReport, 
   catch (e) { next(e); }
 });
 
+// --- Pré-remplissage depuis les données existantes (Production, Stock) -------
+router.post('/:id/prefill', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    const summary = await svc.prefill(req.report.id, req.user.id);
+    res.json({ summary, report: await svc.getReport(req.report.id) });
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
 // --- Suppression (auteur BU tant que brouillon, ou super_admin) --------------
 router.delete('/:id', requireAny, loadReport, async (req, res, next) => {
   try {
