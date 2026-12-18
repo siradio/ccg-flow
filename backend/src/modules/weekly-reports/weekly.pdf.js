@@ -60,8 +60,14 @@ function kpiBand(doc, k) {
 
 function drawSection(doc, section) {
   if (doc.y > doc.page.height - 140) doc.addPage();
-  doc.moveDown(0.3).fontSize(12).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(section.titre);
-  doc.fillColor('black').moveDown(0.2);
+  // Bandeau d'en-tête de section coloré (comme dans le classeur).
+  doc.moveDown(0.4);
+  const bandY = doc.y;
+  doc.rect(50, bandY, PAGE_WIDTH, 20).fill(BRAND_BLUE);
+  doc.fillColor('white').fontSize(11).font('Helvetica-Bold').text(section.titre, 56, bandY + 5, { width: PAGE_WIDTH - 12 });
+  doc.y = bandY + 24;
+  doc.x = 50;
+  doc.fillColor('black');
   if (section.type === 'fixed') {
     const cols = [
       { key: 'ind', label: 'Indicateur', width: 215 },

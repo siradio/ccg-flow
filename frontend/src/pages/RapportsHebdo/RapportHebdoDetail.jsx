@@ -124,14 +124,14 @@ function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow
   const isRepeat = section.type === 'repeat';
   return (
     <section style={{ marginBottom: 26, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 12, overflow: 'hidden' }}>
-      <header style={{ padding: '12px 16px', background: 'rgba(128,128,128,0.07)' }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>{section.titre}</h2>
-        {section.note && <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--color-text-muted,#6b7280)' }}>{section.note}</p>}
+      <header style={{ padding: '12px 16px', background: HEADER_BG }}>
+        <h2 style={{ margin: 0, fontSize: 16, color: '#fff' }}>{section.titre}</h2>
+        {section.note && <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'rgba(255,255,255,0.8)' }}>{section.note}</p>}
       </header>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
           <thead>
-            <tr style={{ textAlign: 'left', color: 'var(--color-text-muted,#6b7280)', fontSize: 12 }}>
+            <tr style={{ textAlign: 'left', color: 'var(--color-text-muted,#6b7280)', fontSize: 12, background: COLHEAD_BG }}>
               {!isRepeat && <th style={thCell}>Indicateur</th>}
               {section.columns.map((c) => (
                 <th key={c.key} style={{ ...thCell, textAlign: isNumericCol(c) ? 'right' : 'left' }}>
@@ -187,17 +187,19 @@ function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelR
         const numeric = isNumericCol(c);
         const val = buf[c.key];
         if (calc || !editable || !isEditable(c)) {
-          return <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', color: calc ? 'var(--color-text-muted,#6b7280)' : 'inherit', fontVariantNumeric: 'tabular-nums' }}>{fmt(val)}</td>;
+          // Cellule calculée = « blanc » du classeur (gris clair, lecture seule) ; libellé figé = neutre.
+          return <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: calc ? CALC_BG : undefined, color: calc ? 'var(--color-text-muted,#6b7280)' : 'inherit', fontVariantNumeric: 'tabular-nums' }}>{fmt(val)}</td>;
         }
+        // Cellule saisie = « jaune » du classeur.
         return (
-          <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left' }}>
+          <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: YELLOW_BG }}>
             <input
               type={numeric ? 'number' : 'text'}
               value={val ?? ''}
               onChange={(e) => onChange(c.key, numeric ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
               onBlur={onBlur}
               disabled={busy}
-              style={{ width: numeric ? 110 : '100%', minWidth: numeric ? 90 : 120, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(128,128,128,0.3)', background: 'var(--color-surface,#fff)', color: 'inherit', font: 'inherit', fontSize: 13, textAlign: numeric ? 'right' : 'left' }}
+              style={{ width: numeric ? 110 : '100%', minWidth: numeric ? 90 : 120, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13, textAlign: numeric ? 'right' : 'left' }}
             />
           </td>
         );
@@ -211,6 +213,11 @@ function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelR
   );
 }
 
+// Couleurs reprises du classeur Excel : bandeau d'en-tête bleu, cases saisies jaunes, calculées grises.
+const HEADER_BG = '#1d4ed8';
+const COLHEAD_BG = 'rgba(29,78,216,0.10)';
+const YELLOW_BG = '#fef9c3';
+const CALC_BG = 'rgba(128,128,128,0.06)';
 const thCell = { padding: '9px 10px' };
 const tdCell = { padding: '7px 10px' };
 const btnGhost = { border: '1px solid rgba(128,128,128,0.35)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 600, padding: '9px 16px', borderRadius: 9, font: 'inherit' };

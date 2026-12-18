@@ -8,6 +8,7 @@ const { all, one, run, withTransaction } = require('../../db');
 const { getGabarit } = require('./weekly.gabarits');
 const { computeSection } = require('./weekly.compute');
 const { buildPrefill } = require('./weekly.prefill');
+const { getBuSeed } = require('./weekly.seeds');
 
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
@@ -96,6 +97,29 @@ async function createReport({ business_unit_id, gabarit, semaine_du, jours_trava
           [reportId, section.key, line.line_key, ordre++, line.libelle, JSON.stringify(data)]);
       }
     }
+    // Lignes de référence pré-remplies « comme dans Excel » (produits, matières, lots, objectifs/seuils)
+    // appariées à la BU — pré-remplit les sections répétables + applique les objectifs sur les lignes figées.
+    const bu = await tx.one(`SELECT code, nom FROM business_units WHERE id = $1`, [business_unit_id]);
+    const seed = getBuSeed(bu?.nom, bu?.code, gabarit);
+    if (seed) {
+      for (const [sectionKey, patches] of Object.entries(seed.fixed || {})) {
+        for (const [lineKey, patch] of Object.entries(patches)) {
+          await tx.run(
+            `UPDATE weekly_report_lines SET data = data || $4::jsonb
+             WHERE report_id = $1 AND section_key = $2 AND line_key = $3`,
+            [reportId, sectionKey, lineKey, JSON.stringify(patch)]);
+        }
+      }
+      for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
+        let ordre = 0;
+        for (const row of rows) {
+          await tx.run(
+            `INSERT INTO weekly_report_lines (report_id, section_key, line_key, ordre, libelle, data, source)
+             VALUES ($1,$2,NULL,$3,NULL,$4::jsonb,'reference')`,
+            [reportId, sectionKey, ordre++, JSON.stringify(row)]);
+        }
+      }
+    }
     return reportId;
   });
 }
@@ -177,22 +201,31 @@ async function prefill(id, userId) {
   const bySection = await buildPrefill(header.gabarit, header.business_unit_id, header.semaine_du, header.semaine_au);
   const srcTag = (sectionKey) => (sectionKey === 'production' ? 'auto:production' : 'auto:stock');
   const summary = {};
+  // Colonne « libellé » de chaque section répétable (pour apparier les lignes de référence seedées
+  // qui n'ont pas de product_id).
+  const LABEL_COL = { production: 'reference', stocks: 'article', ventes_produit: 'produit', stocks_rotation_ca: 'produit' };
+  const norm = (v) => String(v || '').trim().toLowerCase();
   await withTransaction(async (tx) => {
     for (const [sectionKey, rows] of Object.entries(bySection)) {
       const existing = await tx.all(
         `SELECT id, data FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL`,
         [id, sectionKey]);
+      const labelCol = LABEL_COL[sectionKey];
       const byPid = new Map();
+      const byLabel = new Map();
       for (const e of existing) {
         const pid = e.data && e.data.product_id;
         if (pid !== undefined && pid !== null) byPid.set(Number(pid), e);
+        const lbl = labelCol && e.data ? norm(e.data[labelCol]) : '';
+        if (lbl && !byLabel.has(lbl)) byLabel.set(lbl, e);
       }
       const maxOrd = await tx.one(
         `SELECT COALESCE(MAX(ordre), -1) AS n FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2`,
         [id, sectionKey]);
       let ordre = (maxOrd?.n ?? -1) + 1;
       for (const r of rows) {
-        const found = byPid.get(Number(r.product_id));
+        // Apparier d'abord par product_id, sinon par libellé (ligne de référence pré-remplie).
+        const found = byPid.get(Number(r.product_id)) || (labelCol ? byLabel.get(norm(r[labelCol])) : null);
         if (found) {
           const merged = { ...(found.data || {}), ...r }; // la source écrase ses colonnes, garde le reste
           await tx.run(
