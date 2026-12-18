@@ -112,7 +112,7 @@ const GABARIT_PRODUCTION = {
         { key: 'reference',     label: 'Référence', kind: 'label' },
         { key: 'unite',         label: 'Unité', kind: 'label' },
         { key: 'capacite_jour', label: 'Capacité / jour', kind: 'input' },
-        { key: 'total',         label: 'Total semaine', kind: 'input', source: 'production' },
+        { key: 'total',         label: 'Total semaine', kind: 'calc', daily: true, source: 'production' },
         { key: 'objectif',      label: 'Objectif semaine', kind: 'const' },
         { key: 'pct',           label: '% réalisation', kind: 'calc', calc: 'pct', unit: '%' },
         { key: 'absorption',    label: 'Taux d’absorption de capacité', kind: 'calc', calc: 'absorption', unit: '%' },

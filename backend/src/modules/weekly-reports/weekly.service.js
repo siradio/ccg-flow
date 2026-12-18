@@ -13,15 +13,16 @@ const { getBuSeed } = require('./weekly.seeds');
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
 
-// Lundi (début) et samedi (fin) de la semaine contenant `dateStr`.
+// Lundi (début), samedi et dimanche (fin) de la semaine contenant `dateStr`.
 function weekBounds(dateStr) {
   const d = new Date(dateStr + 'T00:00:00Z');
   const dow = d.getUTCDay(); // 0=dim..6=sam
   const diffToMonday = (dow === 0 ? -6 : 1 - dow);
   const monday = new Date(d); monday.setUTCDate(d.getUTCDate() + diffToMonday);
   const saturday = new Date(monday); saturday.setUTCDate(monday.getUTCDate() + 5);
+  const sunday = new Date(monday); sunday.setUTCDate(monday.getUTCDate() + 6);
   const iso = (x) => x.toISOString().slice(0, 10);
-  return { lundi: iso(monday), samedi: iso(saturday) };
+  return { lundi: iso(monday), samedi: iso(saturday), dimanche: iso(sunday) };
 }
 
 // ---- Lecture -----------------------------------------------------------------
@@ -69,20 +70,22 @@ async function getReport(id) {
 }
 
 // ---- Création (seed des lignes figées depuis le gabarit) ---------------------
-async function createReport({ business_unit_id, gabarit, semaine_du, jours_travailles, directeur, userId }) {
+async function createReport({ business_unit_id, gabarit, semaine_du, jours_travailles, directeur, inclut_dimanche, userId }) {
   const def = getGabarit(gabarit);
   if (!def) throw Object.assign(new Error('Gabarit inconnu.'), { status: 400 });
   if (!isDate(semaine_du)) throw Object.assign(new Error('Semaine invalide.'), { status: 400 });
-  const { lundi, samedi } = weekBounds(semaine_du.slice(0, 10));
-  const jours = Number(jours_travailles) || 6;
+  const { lundi, samedi, dimanche } = weekBounds(semaine_du.slice(0, 10));
+  const dim = inclut_dimanche === true || inclut_dimanche === 'true';
+  const fin = dim ? dimanche : samedi;          // la BU travaille-t-elle le dimanche ?
+  const jours = Number(jours_travailles) || (dim ? 7 : 6);
   return withTransaction(async (tx) => {
     const existing = await tx.one(
       `SELECT id FROM weekly_reports WHERE business_unit_id = $1 AND semaine_du = $2`, [business_unit_id, lundi]);
     if (existing) throw Object.assign(new Error('Un rapport existe déjà pour cette BU et cette semaine.'), { status: 409 });
     const ins = await tx.one(
-      `INSERT INTO weekly_reports (business_unit_id, gabarit, semaine_du, semaine_au, jours_travailles, directeur, created_by, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id`,
-      [business_unit_id, gabarit, lundi, samedi, jours, directeur || null, userId]);
+      `INSERT INTO weekly_reports (business_unit_id, gabarit, semaine_du, semaine_au, jours_travailles, directeur, inclut_dimanche, created_by, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id`,
+      [business_unit_id, gabarit, lundi, fin, jours, directeur || null, dim, userId]);
     const reportId = ins.id;
     // Seed des lignes figées (sections fixed) : une ligne par indicateur, avec objectif préréférencé.
     for (const section of def.sections) {

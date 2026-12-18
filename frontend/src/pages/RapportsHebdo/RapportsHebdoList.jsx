@@ -186,12 +186,13 @@ function NewReportModal({ gabarits, writableBus, onClose, onCreated, onError }) 
   const [buId, setBuId] = useState(writableBus[0]?.id || '');
   const [gabarit, setGabarit] = useState('production');
   const [semaine, setSemaine] = useState(monday());
+  const [inclutDimanche, setInclutDimanche] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const submit = () => {
     if (!buId || !gabarit || !semaine) return;
     setSaving(true);
-    client.post('/weekly-reports', { business_unit_id: Number(buId), gabarit, semaine_du: semaine })
+    client.post('/weekly-reports', { business_unit_id: Number(buId), gabarit, semaine_du: semaine, inclut_dimanche: inclutDimanche })
       .then((r) => onCreated(r.data.id))
       .catch((e) => { onError(e.response?.data?.error || 'Création impossible.'); onClose(); })
       .finally(() => setSaving(false));
@@ -210,7 +211,11 @@ function NewReportModal({ gabarits, writableBus, onClose, onCreated, onError }) 
           {Object.entries(gabarits).map(([k, g]) => <option key={k} value={k}>{g.label}</option>)}
         </select>
         <label style={lblStyle}>Semaine (un jour de la semaine — le lundi sera retenu)</label>
-        <input type="date" value={semaine} onChange={(e) => setSemaine(e.target.value)} style={{ ...selStyle, width: '100%', marginBottom: 20 }} />
+        <input type="date" value={semaine} onChange={(e) => setSemaine(e.target.value)} style={{ ...selStyle, width: '100%', marginBottom: 14 }} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20, fontSize: 13.5, cursor: 'pointer' }}>
+          <input type="checkbox" checked={inclutDimanche} onChange={(e) => setInclutDimanche(e.target.checked)} />
+          La BU travaille le dimanche (semaine lundi → dimanche, 7 jours)
+        </label>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <button type="button" onClick={onClose} style={btnGhost}>Annuler</button>
           <button type="button" onClick={submit} disabled={saving} style={btnPrimary}>{saving ? 'Création…' : 'Créer'}</button>

@@ -25,17 +25,29 @@ const CATEGORIE_LABEL = {
   autre: 'Autre',
 };
 
-// Quantités produites par produit (produit fini) de la BU, sur la semaine.
+// Quantités produites par produit (produit fini) de la BU, VENTILÉES PAR JOUR de la semaine
+// (indice 0 = lundi … 6 = dimanche), pour alimenter les colonnes journalières → Total = somme.
 async function productionRows(buId, from, to) {
-  return all(
-    `SELECT p.id AS product_id, p.designation AS reference, p.unite, SUM(pe.quantite) AS total
+  const rows = await all(
+    `SELECT p.id AS product_id, p.designation AS reference, p.unite,
+            (pe.date_production - $2::date) AS jidx, SUM(pe.quantite) AS q
        FROM production_entries pe
        JOIN products p ON p.id = pe.product_id
       WHERE p.business_unit_id = $1 AND pe.date_production BETWEEN $2 AND $3
-      GROUP BY p.id, p.designation, p.unite
-     HAVING SUM(pe.quantite) > 0
+      GROUP BY p.id, p.designation, p.unite, jidx
       ORDER BY p.designation`,
     [buId, from, to]);
+  // Regroupe par produit : { product_id, reference, unite, total_j0..total_j6 }
+  const byProduct = new Map();
+  for (const r of rows) {
+    const idx = Number(r.jidx);
+    if (idx < 0 || idx > 6) continue;
+    let o = byProduct.get(r.product_id);
+    if (!o) { o = { product_id: r.product_id, reference: r.reference, unite: r.unite }; byProduct.set(r.product_id, o); }
+    o[`total_j${idx}`] = (o[`total_j${idx}`] || 0) + Number(r.q);
+  }
+  // Ne garde que les produits ayant au moins un jour produit.
+  return [...byProduct.values()].filter((o) => Object.keys(o).some((k) => k.startsWith('total_j')));
 }
 
 // Mouvements de stock par produit de la BU : stock début (cumul avant lundi), entrées et
@@ -69,8 +81,7 @@ async function stockRows(buId, from, to) {
 async function buildPrefill(gabarit, buId, from, to) {
   const out = {}; // section_key -> [{ product_id, ...cols }]
   if (gabarit === 'production') {
-    const prod = await productionRows(buId, from, to);
-    out.production = prod.map((r) => ({ product_id: r.product_id, reference: r.reference, unite: r.unite, total: Number(r.total) }));
+    out.production = await productionRows(buId, from, to); // déjà { product_id, reference, unite, total_jN }
     const st = await stockRows(buId, from, to);
     out.stocks = st.map((r) => ({ product_id: r.product_id, article: r.article, categorie: r.categorie, unite: r.unite, debut: Number(r.debut), entrees: Number(r.entrees), sorties: Number(r.sorties) }));
   } else if (gabarit === 'negoce') {

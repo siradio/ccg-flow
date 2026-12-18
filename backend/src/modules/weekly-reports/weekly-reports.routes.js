@@ -131,6 +131,7 @@ router.post('/', requireSubModule(SAISIE, 'ajout'), async (req, res, next) => {
       semaine_du: req.body.semaine_du,
       jours_travailles: req.body.jours_travailles,
       directeur: req.body.directeur,
+      inclut_dimanche: req.body.inclut_dimanche,
       userId: req.user.id,
     });
     res.status(201).json(await svc.getReport(id));

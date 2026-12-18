@@ -28,6 +28,15 @@ const sub = (a, b) => {
 };
 const round = (v, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
+// Saisie journalière : clés jN (j0 = lundi … j5 = samedi, j6 = dimanche si la BU travaille le
+// dimanche). Total = somme des jours renseignés (null si aucun, pour afficher « — » plutôt que 0).
+const DAY_KEYS = ['j0', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6'];
+const sumDays = (d, key) => {
+  let any = false, s = 0;
+  for (const dk of DAY_KEYS) { const v = n(d[`${key}_${dk}`]); if (v !== null) { any = true; s += v; } }
+  return any ? round(s) : null;
+};
+
 // --- Formules des VALEURS calculées d'une section fixe (map line_key -> valeur) ----
 const FIXED_FORMULAS = {
   conso_horaire:      (m) => round(div(m.gasoil_groupes, m.heures_groupes)),
@@ -115,10 +124,17 @@ function computeSection(section, lines, jours = 6) {
     }
     return lines;
   }
-  // Section répétable : colonnes calc par ligne
+  // Section répétable : colonnes journalières (somme) puis colonnes calc par ligne
+  const dailyCols = (section.columns || []).filter((c) => c.daily);
   const calcCols = (section.columns || []).filter((c) => c.kind === 'calc' && c.calc);
   for (const l of lines) {
     const d = { ...(l.data || {}) };
+    for (const c of dailyCols) {
+      const s = sumDays(d, c.key); // Total = Σ des jours saisis
+      // Repli de compatibilité : si aucun jour n'est renseigné mais qu'un total hérité existe
+      // (rapports créés avant la saisie journalière), on le conserve.
+      d[c.key] = (s === null && d[c.key] !== null && d[c.key] !== undefined && d[c.key] !== '') ? n(d[c.key]) : s;
+    }
     for (const c of calcCols) {
       if (ROW_FORMULAS[c.calc]) d[c.key] = ROW_FORMULAS[c.calc](d, jours);
     }

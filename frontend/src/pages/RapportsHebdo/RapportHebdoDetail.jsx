@@ -1,7 +1,22 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, Fragment } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import client from '../../api/client';
 import { useAuth, hasSubModuleLevel, isSuperAdmin, canWriteBusinessUnit } from '../../auth/AuthContext';
+
+// En-têtes des colonnes journalières (lun 07/12 … sam 12/12, + dim si la BU travaille le dimanche).
+const JOURS_ABBR = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+function dayHeaders(semaineDu, inclutDimanche) {
+  const nb = inclutDimanche ? 7 : 6;
+  const base = semaineDu ? new Date(String(semaineDu).slice(0, 10) + 'T00:00:00Z') : null;
+  return Array.from({ length: nb }, (_, i) => {
+    let label = JOURS_ABBR[i];
+    if (base) {
+      const d = new Date(base); d.setUTCDate(d.getUTCDate() + i);
+      label = `${JOURS_ABBR[i]} ${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    }
+    return { key: `j${i}`, label };
+  });
+}
 
 // Écran de saisie d'un rapport hebdomadaire — rendu générique piloté par les sections du gabarit
 // renvoyées par l'API (champs saisis « jaunes » vs calculés « blancs » du classeur Excel).
@@ -100,6 +115,7 @@ export default function RapportHebdoDetail() {
   const delRow = (lineId) => act(`/weekly-reports/${id}/rows/${lineId}`, 'delete');
 
   const st = STATUTS[report.statut] || STATUTS.brouillon;
+  const dayCols = dayHeaders(report.semaine_du, report.inclut_dimanche);
 
   return (
     <div style={{ padding: '8px 4px', maxWidth: 1200 }}>
@@ -143,15 +159,16 @@ export default function RapportHebdoDetail() {
       )}
 
       {report.sections.map((section) => (
-        <Section key={section.key} section={section} editable={editable}
+        <Section key={section.key} section={section} editable={editable} dayCols={dayCols}
           onSaveFixed={saveFixed} onSaveRow={saveRow} onAddRow={addRow} onDelRow={delRow} busy={busy} />
       ))}
     </div>
   );
 }
 
-function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow, busy }) {
+function Section({ section, editable, dayCols, onSaveFixed, onSaveRow, onAddRow, onDelRow, busy }) {
   const isRepeat = section.type === 'repeat';
+  const nbDaily = section.columns.some((c) => c.daily) ? dayCols.length : 0;
   return (
     <section style={{ marginBottom: 26, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 12, overflow: 'hidden' }}>
       <header style={{ padding: '12px 16px', background: HEADER_BG }}>
@@ -164,20 +181,25 @@ function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow
             <tr style={{ textAlign: 'left', color: 'var(--color-text,#0f1b33)', fontSize: 12.5, fontWeight: 700, background: COLHEAD_BG, borderBottom: '2px solid rgba(29,78,216,0.55)' }}>
               {!isRepeat && <th style={thCell}>Indicateur</th>}
               {section.columns.map((c) => (
-                <th key={c.key} style={{ ...thCell, textAlign: isNumericCol(c) ? 'right' : 'left' }}>
-                  {c.label}{c.unit ? ` (${c.unit})` : ''}{isCalc(c) ? ' *' : ''}
-                </th>
+                <Fragment key={c.key}>
+                  {c.daily && dayCols.map((dc) => (
+                    <th key={dc.key} style={{ ...thCell, textAlign: 'right', whiteSpace: 'nowrap', background: 'rgba(29,78,216,0.10)' }}>{dc.label}</th>
+                  ))}
+                  <th style={{ ...thCell, textAlign: isNumericCol(c) ? 'right' : 'left' }}>
+                    {c.label}{c.unit ? ` (${c.unit})` : ''}{isCalc(c) ? ' *' : ''}
+                  </th>
+                </Fragment>
               ))}
               {isRepeat && editable && <th style={thCell}></th>}
             </tr>
           </thead>
           <tbody>
             {section.lines.map((line) => (
-              <Row key={line.id} section={section} line={line} isRepeat={isRepeat} editable={editable}
+              <Row key={line.id} section={section} line={line} isRepeat={isRepeat} editable={editable} dayCols={dayCols}
                 onSaveFixed={onSaveFixed} onSaveRow={onSaveRow} onDelRow={onDelRow} busy={busy} />
             ))}
             {isRepeat && section.lines.length === 0 && (
-              <tr><td colSpan={section.columns.length + 1} style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)', textAlign: 'center' }}>Aucune ligne.</td></tr>
+              <tr><td colSpan={section.columns.length + nbDaily + 1} style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)', textAlign: 'center' }}>Aucune ligne.</td></tr>
             )}
           </tbody>
         </table>
@@ -192,7 +214,7 @@ function Section({ section, editable, onSaveFixed, onSaveRow, onAddRow, onDelRow
   );
 }
 
-function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelRow, busy }) {
+function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRow, onDelRow, busy }) {
   const [buf, setBuf] = useState(line.data || {});
   useEffect(() => { setBuf(line.data || {}); }, [line.data]);
 
@@ -216,22 +238,43 @@ function Row({ section, line, isRepeat, editable, onSaveFixed, onSaveRow, onDelR
         const calc = isCalc(c);
         const numeric = isNumericCol(c);
         const val = buf[c.key];
+        // Colonne journalière : 6 (ou 7) cases de saisie datées, puis le Total (calculé) à droite.
+        const dayCells = c.daily ? dayCols.map((dc) => {
+          const fk = `${c.key}_${dc.key}`;
+          return (
+            <td key={fk} style={{ ...tdCell, textAlign: 'right', background: editable ? YELLOW_BG : undefined }}>
+              {editable ? (
+                <input type="number" value={buf[fk] ?? ''} disabled={busy}
+                  onChange={(e) => onChange(fk, e.target.value === '' ? '' : Number(e.target.value))} onBlur={onBlur}
+                  style={{ width: 66, padding: '6px 6px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13, textAlign: 'right' }} />
+              ) : fmt(buf[fk])}
+            </td>
+          );
+        }) : null;
         if (calc || !editable || !isEditable(c)) {
           // Cellule calculée = « blanc » du classeur (gris clair, lecture seule) ; libellé figé = neutre.
-          return <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: calc ? CALC_BG : undefined, color: calc ? 'var(--color-text-muted,#6b7280)' : 'inherit', fontVariantNumeric: 'tabular-nums' }}>{fmt(val)}</td>;
+          return (
+            <Fragment key={c.key}>
+              {dayCells}
+              <td style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: calc ? CALC_BG : undefined, color: calc ? 'var(--color-text-muted,#6b7280)' : 'inherit', fontVariantNumeric: 'tabular-nums', fontWeight: c.daily ? 700 : undefined }}>{fmt(val)}</td>
+            </Fragment>
+          );
         }
         // Cellule saisie = « jaune » du classeur.
         return (
-          <td key={c.key} style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: YELLOW_BG }}>
-            <input
-              type={numeric ? 'number' : 'text'}
-              value={val ?? ''}
-              onChange={(e) => onChange(c.key, numeric ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
-              onBlur={onBlur}
-              disabled={busy}
-              style={{ width: numeric ? 110 : '100%', minWidth: numeric ? 90 : 120, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13, textAlign: numeric ? 'right' : 'left' }}
-            />
-          </td>
+          <Fragment key={c.key}>
+            {dayCells}
+            <td style={{ ...tdCell, textAlign: numeric ? 'right' : 'left', background: YELLOW_BG }}>
+              <input
+                type={numeric ? 'number' : 'text'}
+                value={val ?? ''}
+                onChange={(e) => onChange(c.key, numeric ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
+                onBlur={onBlur}
+                disabled={busy}
+                style={{ width: numeric ? 110 : '100%', minWidth: numeric ? 90 : 120, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13, textAlign: numeric ? 'right' : 'left' }}
+              />
+            </td>
+          </Fragment>
         );
       })}
       {isRepeat && editable && (
