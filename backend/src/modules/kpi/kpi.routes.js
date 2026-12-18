@@ -12,8 +12,13 @@ router.get('/achats', requireSubModule('kpi.achats'), async (req, res, next) => 
 });
 
 router.get('/rh', requireSubModule('kpi.rh'), async (req, res, next) => {
-  try { res.json(await service.getRhKpi()); }
-  catch (e) { next(e); }
+  try {
+    const truthy = (v) => v === '1' || v === 'true';
+    res.json(await service.getRhKpi({
+      inclureInactifs: truthy(req.query.inclureInactifs),
+      inclureStagiaires: truthy(req.query.inclureStagiaires),
+    }));
+  } catch (e) { next(e); }
 });
 
 router.get('/stock', requireSubModule('kpi.stock'), async (req, res, next) => {

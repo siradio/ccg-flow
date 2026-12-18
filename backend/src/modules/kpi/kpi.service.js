@@ -107,7 +107,15 @@ async function getAchatsKpi(businessUnitId = null) {
   };
 }
 
-async function getRhKpi() {
+async function getRhKpi({ inclureInactifs = false, inclureStagiaires = false } = {}) {
+  // Mixité H/F — population paramétrable (demande RH) :
+  //  • par défaut : seulement les actifs, stagiaires EXCLUS ;
+  //  • « inclure les inactifs » ajoute le statut 'inactif' (les 'sorti' restent toujours exclus) ;
+  //  • « inclure les stagiaires » lève l'exclusion du type de contrat 'Stage'.
+  // `type_contrat IS DISTINCT FROM 'Stage'` garde les contrats non renseignés (NULL).
+  const statutClause = inclureInactifs ? `IN ('actif', 'inactif')` : `= 'actif'`;
+  const sexeWhere = (a) => `${a}.statut ${statutClause}`
+    + (inclureStagiaires ? '' : ` AND ${a}.type_contrat IS DISTINCT FROM 'Stage'`);
   const effectifParStatutRows = await all('SELECT statut, COUNT(*)::int AS count FROM employees GROUP BY statut');
   const effectifParStatut = Object.fromEntries(effectifParStatutRows.map(r => [r.statut, r.count]));
 
@@ -137,8 +145,8 @@ async function getRhKpi() {
 
   // Mixité H/F (demande RH) : global, par entité et par business unit — sur l'effectif actif.
   const sexeGlobalRows = await all(
-    `SELECT COALESCE(sexe, 'inconnu') AS sexe, COUNT(*)::int AS count
-     FROM employees WHERE statut = 'actif' GROUP BY COALESCE(sexe, 'inconnu')`
+    `SELECT COALESCE(e.sexe, 'inconnu') AS sexe, COUNT(*)::int AS count
+     FROM employees e WHERE ${sexeWhere('e')} GROUP BY COALESCE(e.sexe, 'inconnu')`
   );
   const g = Object.fromEntries(sexeGlobalRows.map(r => [r.sexe, r.count]));
   const repartitionSexe = { H: g.H || 0, F: g.F || 0, inconnu: g.inconnu || 0 };
@@ -149,7 +157,7 @@ async function getRhKpi() {
             COUNT(*) FILTER (WHERE e.sexe = 'F')::int AS f,
             COUNT(*) FILTER (WHERE e.sexe IS NULL)::int AS inconnu,
             COUNT(e.id)::int AS total
-     FROM entities ent LEFT JOIN employees e ON e.entity_id = ent.id AND e.statut = 'actif'
+     FROM entities ent LEFT JOIN employees e ON e.entity_id = ent.id AND ${sexeWhere('e')}
      GROUP BY ent.code ORDER BY ent.code`
   );
 
@@ -160,7 +168,7 @@ async function getRhKpi() {
             COUNT(*) FILTER (WHERE e.sexe IS NULL)::int AS inconnu,
             COUNT(e.id)::int AS total
      FROM employees e LEFT JOIN business_units bu ON bu.id = e.business_unit_id
-     WHERE e.statut = 'actif'
+     WHERE ${sexeWhere('e')}
      GROUP BY bu.nom ORDER BY total DESC`
   );
 

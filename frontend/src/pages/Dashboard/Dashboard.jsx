@@ -382,7 +382,7 @@ function AchatsKpiTab({ data, bus = [], achatsBu = '', setAchatsBu }) {
   );
 }
 
-function RhKpiTab({ data }) {
+function RhKpiTab({ data, genderOpts }) {
   const { t } = useI18n();
   const statutEntries = ['actif', 'inactif', 'sorti']
     .filter(s => data.effectifParStatut[s])
@@ -437,7 +437,7 @@ function RhKpiTab({ data }) {
 
       {data.anniversairesProchains && <BirthdaysSection list={data.anniversairesProchains} />}
 
-      {data.repartitionSexe && <GenderSection data={data} />}
+      {data.repartitionSexe && <GenderSection data={data} opts={genderOpts} />}
     </>
   );
 }
@@ -492,7 +492,8 @@ function BirthdaysSection({ list }) {
 }
 
 // Mixité H/F (demande RH) : synthèse globale + répartition par entité et par business unit.
-function GenderSection({ data }) {
+// Population paramétrable via deux cases (inactifs / stagiaires), décochées par défaut.
+function GenderSection({ data, opts }) {
   const { t } = useI18n();
   const H_COLOR = '#2563eb';
   const F_COLOR = '#db2777';
@@ -540,7 +541,22 @@ function GenderSection({ data }) {
   return (
     <>
       <section className="card" style={{ marginTop: 4 }}>
-        <h2>{t('dash.genderSplit')}</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>{t('dash.genderSplit')}</h2>
+          {opts && (
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={opts.inclureInactifs} onChange={e => opts.setInclureInactifs(e.target.checked)} />
+                {t('dash.genderInclInactive')}
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={opts.inclureStagiaires} onChange={e => opts.setInclureStagiaires(e.target.checked)} />
+                {t('dash.genderInclInterns')}
+              </label>
+            </div>
+          )}
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '4px 0 12px' }}>{t('dash.genderScope')}</p>
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           <div><span style={{ fontSize: 28, fontWeight: 700, color: H_COLOR }}>{H}</span>
             <span style={{ color: 'var(--color-text-muted)', marginLeft: 6 }}>{t('emp.sex.H')} · {pct(H)} %</span></div>
@@ -775,16 +791,28 @@ export default function Dashboard() {
   const [qhse, setQhse] = useState(null);
   const [bus, setBus] = useState([]);          // BU visibles (filtre KPI achats)
   const [achatsBu, setAchatsBu] = useState(''); // BU sélectionnée pour les KPI achats
+  const [rhInclureInactifs, setRhInclureInactifs] = useState(false);   // mixité H/F : inclure les inactifs
+  const [rhInclureStagiaires, setRhInclureStagiaires] = useState(false); // mixité H/F : inclure les stagiaires
   const canAchats = allowedTabs.some(tb => tb.key === 'achats');
+  const canRh = allowedTabs.some(tb => tb.key === 'rh');
 
   useEffect(() => {
     client.get('/dashboard').then(res => setData(res.data));
-    if (allowedTabs.some(tb => tb.key === 'rh')) client.get('/kpi/rh').then(res => setRh(res.data));
     if (allowedTabs.some(tb => tb.key === 'stock')) client.get('/kpi/stock').then(res => setStock(res.data));
     if (allowedTabs.some(tb => tb.key === 'qhse')) client.get('/kpi/qhse').then(res => setQhse(res.data));
     if (canAchats) client.get('/business-units/mine').then(res => setBus(res.data)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // KPI RH : rechargés quand on (dé)coche inactifs / stagiaires — n'affecte que la mixité H/F.
+  useEffect(() => {
+    if (!canRh) return;
+    const params = {};
+    if (rhInclureInactifs) params.inclureInactifs = 1;
+    if (rhInclureStagiaires) params.inclureStagiaires = 1;
+    client.get('/kpi/rh', { params }).then(res => setRh(res.data));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rhInclureInactifs, rhInclureStagiaires]);
 
   // KPI achats : rechargés à chaque changement de filtre BU.
   useEffect(() => {
@@ -809,7 +837,15 @@ export default function Dashboard() {
 
       {tab === 'global' && <GlobalTab data={data} />}
       {tab === 'achats' && <AchatsKpiTab data={achats} bus={bus} achatsBu={achatsBu} setAchatsBu={setAchatsBu} />}
-      {tab === 'rh' && (rh ? <RhKpiTab data={rh} /> : <p>{t('prd.loading')}</p>)}
+      {tab === 'rh' && (rh ? (
+        <RhKpiTab
+          data={rh}
+          genderOpts={{
+            inclureInactifs: rhInclureInactifs, setInclureInactifs: setRhInclureInactifs,
+            inclureStagiaires: rhInclureStagiaires, setInclureStagiaires: setRhInclureStagiaires,
+          }}
+        />
+      ) : <p>{t('prd.loading')}</p>)}
       {tab === 'stock' && (stock ? <StockKpiTab data={stock} /> : <p>{t('prd.loading')}</p>)}
       {tab === 'qhse' && (qhse ? <QhseKpiTab data={qhse} /> : <p>{t('prd.loading')}</p>)}
     </div>
