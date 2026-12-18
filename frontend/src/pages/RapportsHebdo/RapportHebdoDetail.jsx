@@ -251,6 +251,20 @@ function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRo
             </td>
           );
         }) : null;
+        // Libellé (référence / article / produit…) : texte complet, non tronqué. Saisissable
+        // seulement si vide (ligne ajoutée manuellement) ; les références seedées s'affichent en toutes lettres.
+        if (c.kind === 'label') {
+          const hasVal = val !== undefined && val !== null && val !== '';
+          return (
+            <td key={c.key} style={{ ...tdCell, minWidth: 170, maxWidth: 280, fontWeight: hasVal ? 500 : undefined, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+              {hasVal || !editable ? (val || '—') : (
+                <input type="text" value={val ?? ''} disabled={busy} placeholder="Libellé…"
+                  onChange={(e) => onChange(c.key, e.target.value)} onBlur={onBlur}
+                  style={{ width: '100%', minWidth: 150, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13 }} />
+              )}
+            </td>
+          );
+        }
         if (calc || !editable || !isEditable(c)) {
           // Cellule calculée = « blanc » du classeur (gris clair, lecture seule) ; libellé figé = neutre.
           return (

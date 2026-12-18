@@ -88,6 +88,20 @@ router.get('/synthese.pdf', requireAny, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// --- Progression (séries multi-semaines par BU + groupe) ---------------------
+// Déclarée AVANT /:id. Cloisonnée : vision transverse → toutes BU ; sinon → BU autorisées.
+router.get('/progression', requireAny, async (req, res, next) => {
+  try {
+    const { progression } = require('./weekly.progression');
+    let businessUnitId = req.query.business_unit_id ? Number(req.query.business_unit_id) : null;
+    if (businessUnitId && !reportVisible(req.user, businessUnitId)) {
+      return res.status(403).json({ error: 'Accès refusé à cette Business Unit.' });
+    }
+    const weeks = Math.min(Math.max(Number(req.query.weeks) || 8, 2), 26);
+    res.json(await progression({ visibleBU: synthScope(req.user), businessUnitId, weeks }));
+  } catch (e) { next(e); }
+});
+
 // --- Liste (cloisonnée) ------------------------------------------------------
 router.get('/', requireAny, async (req, res, next) => {
   try {
