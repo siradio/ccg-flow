@@ -434,6 +434,132 @@ function RhKpiTab({ data }) {
           <BarList entries={objectToEntries(data.effectifParContrat)} colorFor={() => CONTRAT_COLOR} />
         </section>
       </div>
+
+      {data.anniversairesProchains && <BirthdaysSection list={data.anniversairesProchains} />}
+
+      {data.repartitionSexe && <GenderSection data={data} />}
+    </>
+  );
+}
+
+// Anniversaires à venir dans les 14 prochains jours (demande RH).
+function BirthdaysSection({ list }) {
+  const { t, lang } = useI18n();
+  const loc = lang === 'en' ? 'en-US' : 'fr-FR';
+  const dayLabel = (jours) => {
+    if (jours === 0) return t('dash.birthdayToday');
+    if (jours === 1) return t('dash.birthdayTomorrow');
+    return t('dash.birthdayInDays').replace('{n}', jours);
+  };
+  return (
+    <section className="card" style={{ marginTop: 4 }}>
+      <h2>🎂 {t('dash.upcomingBirthdays')}</h2>
+      {!list.length ? (
+        <p style={{ color: 'var(--color-text-muted)', margin: 0 }}>{t('dash.noBirthdays')}</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table table-sm">
+            <thead>
+              <tr>
+                <th>{t('dash.birthdayEmployee')}</th>
+                <th>{t('dash.birthdayDate')}</th>
+                <th style={{ textAlign: 'center' }}>{t('dash.birthdayAge')}</th>
+                <th>{t('emp.th.entity')}</th>
+                <th>{t('stockreleve.bu')}</th>
+                <th>{t('dash.birthdayWhen')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((b, i) => {
+                const d = new Date(b.prochain);
+                return (
+                  <tr key={i}>
+                    <td>{b.prenom} {b.nom}</td>
+                    <td>{d.toLocaleDateString(loc, { day: '2-digit', month: 'long' })}</td>
+                    <td style={{ textAlign: 'center' }}>{b.age}</td>
+                    <td>{b.entity_code}</td>
+                    <td>{b.business_unit}</td>
+                    <td style={{ fontWeight: b.jours <= 1 ? 600 : 400 }}>{dayLabel(b.jours)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Mixité H/F (demande RH) : synthèse globale + répartition par entité et par business unit.
+function GenderSection({ data }) {
+  const { t } = useI18n();
+  const H_COLOR = '#2563eb';
+  const F_COLOR = '#db2777';
+  const { H = 0, F = 0, inconnu = 0 } = data.repartitionSexe || {};
+  const connus = H + F;
+  const pct = (n) => (connus ? Math.round((n / connus) * 100) : 0);
+
+  const Row = ({ label, h, f, inc, total }) => {
+    const c = h + f;
+    return (
+      <tr>
+        <td>{label}</td>
+        <td style={{ textAlign: 'right' }}>{h}</td>
+        <td style={{ textAlign: 'right' }}>{f}</td>
+        <td style={{ textAlign: 'right', color: 'var(--color-text-muted)' }}>{inc}</td>
+        <td style={{ textAlign: 'right', fontWeight: 600 }}>{total}</td>
+        <td style={{ textAlign: 'right' }}>{c ? `${Math.round((f / c) * 100)} %` : '—'}</td>
+      </tr>
+    );
+  };
+
+  const Table = ({ title, rows, labelKey }) => (
+    <section className="card">
+      <h2>{title}</h2>
+      <div className="table-wrap">
+        <table className="table table-sm">
+          <thead>
+            <tr>
+              <th>{labelKey}</th>
+              <th style={{ textAlign: 'right' }}>{t('emp.sex.H')}</th>
+              <th style={{ textAlign: 'right' }}>{t('emp.sex.F')}</th>
+              <th style={{ textAlign: 'right' }}>{t('dash.genderUnknown')}</th>
+              <th style={{ textAlign: 'right' }}>{t('dash.total')}</th>
+              <th style={{ textAlign: 'right' }}>{t('dash.pctWomen')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => <Row key={i} label={r.label} h={r.h} f={r.f} inc={r.inconnu} total={r.total} />)}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+
+  return (
+    <>
+      <section className="card" style={{ marginTop: 4 }}>
+        <h2>{t('dash.genderSplit')}</h2>
+        <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <div><span style={{ fontSize: 28, fontWeight: 700, color: H_COLOR }}>{H}</span>
+            <span style={{ color: 'var(--color-text-muted)', marginLeft: 6 }}>{t('emp.sex.H')} · {pct(H)} %</span></div>
+          <div><span style={{ fontSize: 28, fontWeight: 700, color: F_COLOR }}>{F}</span>
+            <span style={{ color: 'var(--color-text-muted)', marginLeft: 6 }}>{t('emp.sex.F')} · {pct(F)} %</span></div>
+          {inconnu > 0 && <div><span style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-text-muted)' }}>{inconnu}</span>
+            <span style={{ color: 'var(--color-text-muted)', marginLeft: 6 }}>{t('dash.genderUnknown')}</span></div>}
+        </div>
+        <div style={{ display: 'flex', height: 14, borderRadius: 7, overflow: 'hidden', background: 'var(--color-border, #e5e7eb)' }}>
+          <div style={{ width: `${pct(H)}%`, background: H_COLOR }} title={`${t('emp.sex.H')} ${pct(H)} %`} />
+          <div style={{ width: `${pct(F)}%`, background: F_COLOR }} title={`${t('emp.sex.F')} ${pct(F)} %`} />
+        </div>
+        {inconnu > 0 && <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8, marginBottom: 0 }}>{t('dash.genderUnknownHint')}</p>}
+      </section>
+
+      <div className="dashboard-columns">
+        <Table title={t('dash.genderByEntity')} rows={(data.sexeParEntite || []).map(r => ({ label: r.entity_code, h: r.h, f: r.f, inconnu: r.inconnu, total: r.total }))} labelKey={t('dash.activeByEntity')} />
+        <Table title={t('dash.genderByBu')} rows={(data.sexeParBu || []).map(r => ({ label: r.business_unit, h: r.h, f: r.f, inconnu: r.inconnu, total: r.total }))} labelKey={t('stockreleve.bu')} />
+      </div>
     </>
   );
 }
