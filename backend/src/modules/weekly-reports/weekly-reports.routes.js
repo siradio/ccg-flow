@@ -150,9 +150,9 @@ router.get('/dashboard', requireSubModule(DASHBOARD), async (req, res, next) => 
         scope !== null ? [scope] : []);
       const wk = await one(
         `SELECT COUNT(*)::int AS saisis,
-                COUNT(*) FILTER (WHERE statut = 'soumis')::int AS soumis,
-                COUNT(*) FILTER (WHERE statut = 'valide')::int AS valides,
-                COUNT(*) FILTER (WHERE statut = 'brouillon')::int AS brouillons
+                (COUNT(*) FILTER (WHERE statut = 'soumis'))::int AS soumis,
+                (COUNT(*) FILTER (WHERE statut = 'valide'))::int AS valides,
+                (COUNT(*) FILTER (WHERE statut = 'brouillon'))::int AS brouillons
            FROM weekly_reports WHERE semaine_du = $1 ${whWk2}`,
         scope !== null ? [semaine_du, scope] : [semaine_du]);
       completion = { attendu: expected.n, saisis: wk.saisis, soumis: wk.soumis, valides: wk.valides, brouillons: wk.brouillons };
