@@ -2,6 +2,7 @@ const express = require('express');
 const { all, one } = require('../../db');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModule, visibleBusinessUnitIds } = require('../../middleware/permissions');
+const { synthese: weeklySynthese } = require('../weekly-reports/weekly.synthese');
 
 // Tableau de bord Direction (vue exécutive DG). Agrège en un appel : stock produits finis du jour,
 // production de la veille, logistique, achats (ventes à venir). Scoping BU sur stock/production.
@@ -140,9 +141,22 @@ router.get('/dashboard', requireSubModule('direction'), async (req, res, next) =
         (SELECT COUNT(*) FILTER (WHERE conformite = 'non_conforme') FROM qhse_mpem_reception_lots)::int AS mpem_lots_nc,
         (SELECT COUNT(*) FROM qhse_mpem_reception_lots WHERE statut_lot IN ('bloque','rejete'))::int AS mpem_lots_bloques`);
 
+    // ---- RAPPORT HEBDO BU : synthèse de la dernière semaine disponible (scopée BU) ----
+    let rapportsHebdo = null;
+    try {
+      const whWk = visible !== null ? 'WHERE business_unit_id = ANY($1)' : '';
+      const lastWk = await one(`SELECT MAX(semaine_du) AS d FROM weekly_reports ${whWk}`, visible !== null ? [visible] : []);
+      if (lastWk?.d) {
+        const semaineDu = String(lastWk.d).slice(0, 10);
+        const s = await weeklySynthese({ semaineDu, visibleBU: visible });
+        rapportsHebdo = { semaine_du: s.semaine_du, semaine_au: s.semaine_au, totals: s.totals, rows: s.rows };
+      }
+    } catch { rapportsHebdo = null; }
+
     res.json({
       rh: { ...rhTotals, parBu: rhParBu },
       qhse,
+      rapportsHebdo,
       stock: {
         valeurTotale, parBu: stockParBu,
         rupture: stockStatuts.rupture, alerte: stockStatuts.alerte, nbProduits: stockStatuts.nb,
