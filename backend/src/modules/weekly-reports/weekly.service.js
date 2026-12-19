@@ -9,6 +9,7 @@ const { getGabarit } = require('./weekly.gabarits');
 const { computeSection } = require('./weekly.compute');
 const { buildPrefill } = require('./weekly.prefill');
 const { getBuSeed } = require('./weekly.seeds');
+const { loadBuProducts, annotateSectionRows, LABEL_COL } = require('./weekly.refmatch');
 
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
@@ -113,7 +114,10 @@ async function createReport({ business_unit_id, gabarit, semaine_du, jours_trava
             [reportId, sectionKey, lineKey, JSON.stringify(patch)]);
         }
       }
+      // Réconciliation des libellés de référence avec le référentiel produit de la BU.
+      const products = await loadBuProducts(business_unit_id);
       for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
+        annotateSectionRows(sectionKey, rows, products);
         let ordre = 0;
         for (const row of rows) {
           await tx.run(
@@ -248,6 +252,40 @@ async function prefill(id, userId) {
   return summary;
 }
 
+// (Ré)applique la réconciliation au référentiel produit sur les lignes de référence EXISTANTES
+// d'un rapport, sans toucher aux valeurs saisies : ne met à jour que les métadonnées ref_* et
+// product_id (lien). Utile pour les rapports créés avant l'ajout de la réconciliation.
+async function reconcileReferences(id, userId) {
+  const header = await getReportHeader(id);
+  if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
+  const products = await loadBuProducts(header.business_unit_id);
+  const tally = { lie: 0, approx: 0, manquant: 0 };
+  await withTransaction(async (tx) => {
+    for (const sectionKey of Object.keys(LABEL_COL)) {
+      const lines = await tx.all(
+        `SELECT id, data FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL`,
+        [id, sectionKey]);
+      for (const l of lines) {
+        const data = { ...(l.data || {}) };
+        // Repart du libellé Excel d'origine s'il a déjà été lié, sinon du libellé courant.
+        const labelCol = LABEL_COL[sectionKey];
+        const probe = { [labelCol]: data.ref_excel || data[labelCol] };
+        // Nettoie les anciennes annotations avant de recalculer.
+        for (const k of ['ref_status', 'ref_code', 'ref_ref', 'ref_excel', 'ref_suggestion', 'ref_suggestion_code', 'ref_score', 'ref_todo']) delete data[k];
+        annotateSectionRows(sectionKey, [probe], products);
+        // N'adopte PAS le renommage sur un rapport existant (préserve le libellé affiché) ;
+        // ne reporte que le lien + les métadonnées d'indication.
+        if (probe.product_id !== undefined && data.product_id === undefined) data.product_id = probe.product_id;
+        Object.assign(data, { ref_status: probe.ref_status, ref_code: probe.ref_code, ref_ref: probe.ref_ref, ref_excel: probe.ref_excel, ref_suggestion: probe.ref_suggestion, ref_suggestion_code: probe.ref_suggestion_code, ref_score: probe.ref_score, ref_todo: probe.ref_todo });
+        if (probe.ref_status) tally[probe.ref_status]++;
+        await tx.run(`UPDATE weekly_report_lines SET data = $3::jsonb WHERE id = $2 AND report_id = $1`, [id, l.id, JSON.stringify(data)]);
+      }
+    }
+  });
+  await touch(id, userId);
+  return { report: await getReport(id), tally };
+}
+
 async function touch(id, userId) {
   await run(`UPDATE weekly_reports SET updated_by = $2, updated_at = now() WHERE id = $1`, [id, userId || null]);
 }
@@ -271,11 +309,13 @@ async function seedReferences(id, userId) {
           [id, sectionKey, lineKey, JSON.stringify(patch)]);
       }
     }
+    const products = await loadBuProducts(header.business_unit_id);
     for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
       const existing = await tx.all(
         `SELECT 1 FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL LIMIT 1`,
         [id, sectionKey]);
       if (existing.length) { summary[sectionKey] = 0; continue; } // déjà des lignes → on ne touche pas
+      annotateSectionRows(sectionKey, rows, products);
       let ordre = 0;
       for (const row of rows) {
         await tx.run(
@@ -293,5 +333,5 @@ async function seedReferences(id, userId) {
 module.exports = {
   weekBounds, listReports, getReportHeader, getReport, createReport,
   updateHeader, saveFixedLine, addRow, updateRow, deleteRow,
-  submit, reopen, validate, deleteReport, prefill, seedReferences,
+  submit, reopen, validate, deleteReport, prefill, seedReferences, reconcileReferences,
 };

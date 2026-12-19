@@ -101,6 +101,18 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
+  const reconcile = () => {
+    setBusy(true);
+    client.post(`/weekly-reports/${id}/reconcile-references`)
+      .then((r) => {
+        setReport(r.data.report);
+        const t = r.data.tally || {};
+        setMsg({ type: 'success', text: `Référentiel vérifié — ${t.lie || 0} lié(s), ${t.approx || 0} à confirmer, ${t.manquant || 0} à créer.` });
+      })
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Vérification du référentiel impossible.' }))
+      .finally(() => setBusy(false));
+  };
+
   const openPdf = () => {
     setBusy(true);
     client.get(`/weekly-reports/${id}/rapport.pdf`, { responseType: 'blob' })
@@ -137,6 +149,7 @@ export default function RapportHebdoDetail() {
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '14px 0 20px' }}>
         {editable && <button type="button" disabled={busy} onClick={seedRefs} style={{ ...btnGhost, borderColor: '#1d4ed8', color: '#1d4ed8' }} title="Produits, matières, articles, lots… comme dans le classeur">⊕ Charger les références</button>}
         {editable && report.gabarit !== 'immobilier' && <button type="button" disabled={busy} onClick={prefill} style={{ ...btnGhost, borderColor: 'var(--color-primary,#4f46e5)', color: 'var(--color-primary,#4f46e5)' }} title="Production & Stock de la semaine">⟳ Pré-remplir depuis les données</button>}
+        {editable && <button type="button" disabled={busy} onClick={reconcile} style={{ ...btnGhost, borderColor: '#b45309', color: '#b45309' }} title="Confronter les références au référentiel produit (lié / à confirmer / à créer)">🔎 Vérifier le référentiel</button>}
         {editable && report.statut === 'brouillon' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/submit`)} style={btnPrimary}>Soumettre</button>}
         {editable && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/reopen`)} style={btnGhost}>Rouvrir (brouillon)</button>}
         {canValidate && report.statut === 'soumis' && <button type="button" disabled={busy} onClick={() => act(`/weekly-reports/${id}/validate`)} style={{ ...btnPrimary, background: '#16a34a' }}>Valider</button>}
@@ -157,6 +170,8 @@ export default function RapportHebdoDetail() {
           </div>
         </div>
       )}
+
+      <RefReconBanner sections={report.sections} />
 
       {report.sections.map((section) => (
         <Section key={section.key} section={section} editable={editable} dayCols={dayCols}
@@ -214,6 +229,53 @@ function Section({ section, editable, dayCols, onSaveFixed, onSaveRow, onAddRow,
   );
 }
 
+const refChip = (fg, bg) => ({ display: 'inline-block', marginLeft: 8, fontSize: 10.5, fontWeight: 700, padding: '1px 7px', borderRadius: 999, color: fg, background: bg, whiteSpace: 'nowrap', verticalAlign: 'middle' });
+// Indication de lien au référentiel produit (posée par la réconciliation à la création du rapport).
+function RefBadge({ d }) {
+  if (!d || !d.ref_status) return null;
+  if (d.ref_status === 'manquant') {
+    const tip = d.ref_suggestion ? `Proche au référentiel : ${d.ref_suggestion}${d.ref_suggestion_code ? ` (${d.ref_suggestion_code})` : ''} — à créer ou vérifier.` : 'Aucun produit correspondant au référentiel — à créer.';
+    return <span title={tip} style={refChip('#b91c1c', 'rgba(220,38,38,0.12)')}>⚠ à créer au référentiel</span>;
+  }
+  if (d.ref_status === 'approx') {
+    return <span title={`Référentiel : ${d.ref_ref || ''} — à confirmer (Excel : ${d.ref_excel || ''}).`} style={refChip('#b45309', 'rgba(217,119,6,0.14)')}>≈ réf. à confirmer</span>;
+  }
+  if (d.ref_status === 'lie') {
+    return <span title={`Lié au référentiel${d.ref_code ? ` (${d.ref_code})` : ''}.`} style={refChip('#15803d', 'rgba(22,163,74,0.12)')}>✓ réf.</span>;
+  }
+  return null;
+}
+
+// Bandeau récapitulatif des références non liées au référentiel produit.
+function RefReconBanner({ sections }) {
+  const manquants = [], approx = [];
+  for (const s of (sections || [])) for (const l of (s.lines || [])) {
+    const d = l.data || {};
+    if (d.ref_status === 'manquant') manquants.push({ sec: s.titre, label: d.ref_excel, sug: d.ref_suggestion });
+    else if (d.ref_status === 'approx') approx.push({ sec: s.titre, label: d.ref_excel, ref: d.ref_ref });
+  }
+  if (!manquants.length && !approx.length) return null;
+  return (
+    <div style={{ border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.07)', borderRadius: 10, padding: '12px 16px', marginBottom: 16, fontSize: 13.5 }}>
+      <div style={{ fontWeight: 700, color: '#b45309', marginBottom: manquants.length || approx.length ? 6 : 0 }}>
+        Référentiel produit : {manquants.length} à créer · {approx.length} à confirmer
+      </div>
+      {manquants.length > 0 && (
+        <div style={{ marginBottom: approx.length ? 6 : 0 }}>
+          <span style={{ color: '#b91c1c', fontWeight: 600 }}>À créer au référentiel :</span>{' '}
+          {manquants.map((m, i) => <span key={i}>{i ? ' · ' : ''}{m.label}{m.sug ? <span style={{ color: 'var(--color-text-muted,#6b7280)' }}> (proche : {m.sug})</span> : ''}</span>)}
+        </div>
+      )}
+      {approx.length > 0 && (
+        <div>
+          <span style={{ color: '#b45309', fontWeight: 600 }}>À confirmer (nom différent) :</span>{' '}
+          {approx.map((m, i) => <span key={i}>{i ? ' · ' : ''}{m.label} → {m.ref}</span>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRow, onDelRow, busy }) {
   const [buf, setBuf] = useState(line.data || {});
   useEffect(() => { setBuf(line.data || {}); }, [line.data]);
@@ -256,8 +318,8 @@ function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRo
         if (c.kind === 'label') {
           const hasVal = val !== undefined && val !== null && val !== '';
           return (
-            <td key={c.key} style={{ ...tdCell, minWidth: 170, maxWidth: 280, fontWeight: hasVal ? 500 : undefined, whiteSpace: 'normal', wordBreak: 'break-word' }}>
-              {hasVal || !editable ? (val || '—') : (
+            <td key={c.key} style={{ ...tdCell, minWidth: 170, maxWidth: 300, fontWeight: hasVal ? 500 : undefined, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+              {hasVal || !editable ? (<>{val || '—'}<RefBadge d={line.data} /></>) : (
                 <input type="text" value={val ?? ''} disabled={busy} placeholder="Libellé…"
                   onChange={(e) => onChange(c.key, e.target.value)} onBlur={onBlur}
                   style={{ width: '100%', minWidth: 150, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13 }} />

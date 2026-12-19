@@ -295,6 +295,16 @@ router.post('/:id/seed-references', requireAny, loadReport, canEditReport, async
   }
 });
 
+// (Ré)applique la réconciliation au référentiel produit sur les lignes de référence existantes.
+router.post('/:id/reconcile-references', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    res.json(await svc.reconcileReferences(req.report.id, req.user.id));
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
 // --- Suppression (auteur BU tant que brouillon, ou super_admin) --------------
 router.delete('/:id', requireAny, loadReport, async (req, res, next) => {
   try {
