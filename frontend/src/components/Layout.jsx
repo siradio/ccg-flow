@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useAuth, isSuperAdmin, isUserAdmin, hasModuleAccess, hasSubModuleLevel } from '../auth/AuthContext';
 import client from '../api/client';
 import NotificationBell from './NotificationBell';
@@ -173,10 +173,10 @@ export default function Layout() {
             <LanguageSwitcher />
             <ThemeSwitcher />
             <NotificationBell />
-            <span className="user-chip">
+            <Link to="/mon-mot-de-passe" className="user-chip" title={t('pwd.page.title')} style={{ textDecoration: 'none', color: 'inherit' }}>
               <span className="user-avatar">{initials(user)}</span>
               <span className="user-name">{user?.prenom} {user?.nom}</span>
-            </span>
+            </Link>
             <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-secondary btn-sm">
               <IconLogout /> <span className="btn-label">{t('common.logout')}</span>
             </button>

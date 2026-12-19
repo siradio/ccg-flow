@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
+import ChangePasswordPage from './pages/ChangePassword';
 import RequireModule from './components/RequireModule';
 import RequireAdmin from './components/RequireAdmin';
 import Dashboard from './pages/Dashboard/Dashboard';
@@ -167,6 +168,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
+        <Route path="mon-mot-de-passe" element={<ChangePasswordPage />} />
         <Route path="direction" element={<RequireModule subModule="direction"><DirectionDashboard /></RequireModule>} />
         <Route path="purchase-requests" element={<RequireModule subModule="achats"><ListPage /></RequireModule>} />
         <Route path="purchase-requests/new" element={<RequireModule subModule="achats"><CreatePage /></RequireModule>} />

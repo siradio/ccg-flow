@@ -26,6 +26,8 @@ export default function ListPage() {
   const [statusFilter, setStatusFilter] = useState({ active: true, inactive: true, pending: true, rejected: true });
   const [rejectPanel, setRejectPanel] = useState({}); // { [userId]: note } — panneau de rejet ouvert (ligne dépliée)
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState(() => new Set()); // ids cochés (changement de MDP en masse)
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // key de sous-module -> libellé lisible, pour la colonne "Module" (un module sans sous-modules
   // EST lui-même l'unité accordable — voir backend/src/config/modules.js).
@@ -158,6 +160,60 @@ export default function ListPage() {
     }
   }
 
+  // --- Changement de mot de passe imposé (individuel + en masse) ---------------------------------
+  // Cochables : les comptes réels (hors demandes d'accès en attente/refusées).
+  const selectableUsers = filteredUsers.filter(u => u.access_status !== 'pending' && u.access_status !== 'rejected');
+  const allSelected = selectableUsers.length > 0 && selectableUsers.every(u => selected.has(u.id));
+
+  function toggleSelect(id) {
+    setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
+  function toggleSelectAll() {
+    setSelected(s => {
+      if (selectableUsers.every(u => s.has(u.id))) {
+        const n = new Set(s); selectableUsers.forEach(u => n.delete(u.id)); return n;
+      }
+      const n = new Set(s); selectableUsers.forEach(u => n.add(u.id)); return n;
+    });
+  }
+
+  async function forceOne(u, value) {
+    setError(''); setNotice(null);
+    try {
+      await client.post(`/users/${u.id}/force-password-change`, { value });
+      setNotice({ type: 'success', text: value
+        ? t('adm.users.pwForce.msgOne', { name: `${u.prenom} ${u.nom}` })
+        : t('adm.users.pwForce.msgOneCleared', { name: `${u.prenom} ${u.nom}` }) });
+      load();
+    } catch (err) { setError(err.response?.data?.error || t('ref.error')); }
+  }
+
+  async function forceSelected(value) {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    if (!(await confirm(t('adm.users.pwForce.confirmSelected', { n: ids.length }), { confirmLabel: t('adm.users.pwForce.cta') }))) return;
+    setError(''); setNotice(null); setBulkBusy(true);
+    try {
+      const { data } = await client.post('/users/force-password-change', { ids, value });
+      setNotice({ type: 'success', text: t('adm.users.pwForce.msgBulk', { count: data.count }) });
+      setSelected(new Set());
+      load();
+    } catch (err) { setError(err.response?.data?.error || t('ref.error')); }
+    finally { setBulkBusy(false); }
+  }
+
+  async function forceAll() {
+    if (!(await confirm(t('adm.users.pwForce.confirmAll'), { danger: true, confirmLabel: t('adm.users.pwForce.cta') }))) return;
+    setError(''); setNotice(null); setBulkBusy(true);
+    try {
+      const { data } = await client.post('/users/force-password-change', { all: true, value: true });
+      setNotice({ type: 'success', text: t('adm.users.pwForce.msgBulk', { count: data.count }) });
+      setSelected(new Set());
+      load();
+    } catch (err) { setError(err.response?.data?.error || t('ref.error')); }
+    finally { setBulkBusy(false); }
+  }
+
   function roleSummary(u) {
     if (u.roles.length === 0) return <span className="empty-row">—</span>;
     return [...new Set(u.roles.map(r => r.role_code))].map(rc => t('adm.role.' + rc)).join(', ');
@@ -288,11 +344,32 @@ export default function ListPage() {
         </button>
       )}
 
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        <span style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
+          🔐 {t('adm.users.pwForce.bar', { n: selected.size })}
+        </span>
+        <button type="button" className="btn btn-primary btn-sm" disabled={selected.size === 0 || bulkBusy}
+          onClick={() => forceSelected(true)}>
+          {t('adm.users.pwForce.ctaSelected')}
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={selected.size === 0 || bulkBusy}
+          onClick={() => forceSelected(false)}>
+          {t('adm.users.pwForce.clearSelected')}
+        </button>
+        <button type="button" className="btn btn-danger-ghost btn-sm" disabled={bulkBusy} onClick={forceAll}>
+          {t('adm.users.pwForce.ctaAll')}
+        </button>
+      </div>
+
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
+                <th style={{ width: 34, textAlign: 'center' }}>
+                  <input type="checkbox" checked={allSelected} onChange={toggleSelectAll}
+                    title={t('adm.users.pwForce.selectAll')} aria-label={t('adm.users.pwForce.selectAll')} />
+                </th>
                 <SortTh label={t('adm.users.col.nom')} colKey="nom" get={u => u.nom} sort={sort} by={by} />
                 <SortTh label={t('adm.users.col.prenoms')} colKey="prenom" get={u => u.prenom} sort={sort} by={by} />
                 <SortTh label={t('adm.users.col.role')} colKey="role" get={u => roleSummary(u)} sort={sort} by={by} />
@@ -306,10 +383,11 @@ export default function ListPage() {
                 <UserRow key={u.id} u={u} roleSummary={roleSummary} moduleSummary={moduleSummary}
                   sendingId={sendingId} rejectPanel={rejectPanel} setRejectPanel={setRejectPanel}
                   toggleReject={toggleReject} approveAccess={approveAccess} rejectAccess={rejectAccess}
-                  toggleActive={toggleActive} />
+                  toggleActive={toggleActive} selected={selected.has(u.id)} toggleSelect={toggleSelect}
+                  forceOne={forceOne} />
               ))}
               {filteredUsers.length === 0 && (
-                <tr><td className="empty-row" colSpan={6}>{t('adm.users.noneMatch')}</td></tr>
+                <tr><td className="empty-row" colSpan={7}>{t('adm.users.noneMatch')}</td></tr>
               )}
             </tbody>
           </table>
@@ -332,16 +410,27 @@ export default function ListPage() {
   );
 }
 
-function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRejectPanel, toggleReject, approveAccess, rejectAccess, toggleActive }) {
+function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRejectPanel, toggleReject, approveAccess, rejectAccess, toggleActive, selected, toggleSelect, forceOne }) {
   const { t } = useI18n();
   const isPending = u.access_status === 'pending';
+  const selectable = u.access_status !== 'pending' && u.access_status !== 'rejected';
   return (
     <>
       <tr>
+        <td style={{ textAlign: 'center' }}>
+          {selectable && (
+            <input type="checkbox" checked={!!selected} onChange={() => toggleSelect(u.id)}
+              aria-label={t('adm.users.pwForce.selectOne', { name: `${u.prenom} ${u.nom}` })} />
+          )}
+        </td>
         <td>
           {u.nom}
           {!(u.email && String(u.email).trim()) && (
             <span className="badge" style={{ marginLeft: 6, background: 'var(--color-warning-bg)', color: 'var(--color-warning-fg)', fontSize: 11 }}>{t('adm.users.noEmail')}</span>
+          )}
+          {u.must_change_password && (
+            <span className="badge" style={{ marginLeft: 6, background: 'var(--color-warning-bg)', color: 'var(--color-warning-fg)', fontSize: 11 }}
+              title={t('adm.users.pwForce.badgeTitle')}>{t('adm.users.pwForce.badge')}</span>
           )}
         </td>
         <td>{u.prenom}</td>
@@ -363,6 +452,10 @@ function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRej
             ) : (
               <>
                 <Link to={`/admin/users/${u.id}?edit=1`} className="btn btn-secondary btn-sm">{t('common.edit')}</Link>
+                <button onClick={() => forceOne(u, !u.must_change_password)} className="btn btn-secondary btn-sm"
+                  title={t('adm.users.pwForce.rowTitle')}>
+                  🔐 {u.must_change_password ? t('adm.users.pwForce.rowClear') : t('adm.users.pwForce.row')}
+                </button>
                 <button onClick={() => toggleActive(u)} className={u.actif ? 'btn btn-danger-ghost btn-sm' : 'btn btn-secondary btn-sm'}>
                   {u.actif ? t('adm.users.deactivate') : t('adm.users.reactivate')}
                 </button>
@@ -373,7 +466,7 @@ function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRej
       </tr>
       {rejectPanel[u.id] !== undefined && (
         <tr>
-          <td colSpan={6} style={{ background: 'var(--color-hover)' }}>
+          <td colSpan={7} style={{ background: 'var(--color-hover)' }}>
             <textarea placeholder={t('adm.users.rejectReasonPlaceholder')} value={rejectPanel[u.id]}
               onChange={e => setRejectPanel(p => ({ ...p, [u.id]: e.target.value }))}
               style={{ display: 'block', width: '100%', marginBottom: 8 }} />

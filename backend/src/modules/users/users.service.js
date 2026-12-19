@@ -13,7 +13,7 @@ const normalizeEmail = (e) => String(e || '').trim().toLowerCase();
 
 async function loadUserWithRoles(userId) {
   const user = await one(
-    'SELECT id, nom, prenom, email, actif, access_status, telephone, fonction, employee_id, session_id, created_at FROM users WHERE id = $1',
+    'SELECT id, nom, prenom, email, actif, access_status, telephone, fonction, employee_id, session_id, must_change_password, created_at FROM users WHERE id = $1',
     [userId]
   );
   if (!user) return null;
@@ -215,6 +215,47 @@ async function updateUser(id, { nom, prenom, email, actif, password, telephone, 
   return loadUserWithRoles(id);
 }
 
+// Oblige (ou libère) le changement de mot de passe à la prochaine connexion pour un lot d'utilisateurs.
+// `ids` = tableau d'identifiants ; renvoie le nombre de comptes effectivement modifiés.
+async function setMustChangePassword(ids, value = true) {
+  const list = (Array.isArray(ids) ? ids : [ids]).map(Number).filter(Number.isFinite);
+  if (list.length === 0) return 0;
+  const rows = await all(
+    'UPDATE users SET must_change_password = $2 WHERE id = ANY($1) RETURNING id',
+    [list, !!value]
+  );
+  return rows.length;
+}
+
+// Identifiants des comptes éligibles à une action « en masse » : actifs et dont la demande d'accès
+// n'est pas en attente/refusée. `exceptId` permet d'exclure l'administrateur qui déclenche l'action.
+async function eligibleUserIds(exceptId = null) {
+  const rows = await all(
+    `SELECT id FROM users WHERE actif = true AND access_status = 'active' AND ($1::int IS NULL OR id <> $1)`,
+    [exceptId]
+  );
+  return rows.map(r => r.id);
+}
+
+// Changement de mot de passe par l'utilisateur lui-même : vérifie le mot de passe courant, pose le
+// nouveau et lève l'obligation de changement. Ne touche PAS à la session en cours (l'utilisateur
+// reste connecté). Lève une erreur {status} en cas de mot de passe courant erroné / nouveau invalide.
+async function changeOwnPassword(userId, { currentPassword, newPassword }) {
+  const existing = await one('SELECT id, password_hash FROM users WHERE id = $1', [userId]);
+  if (!existing) { const e = new Error('Utilisateur introuvable.'); e.status = 404; throw e; }
+  const np = String(newPassword || '');
+  if (np.length < 8) { const e = new Error('Le nouveau mot de passe doit contenir au moins 8 caractères.'); e.status = 400; throw e; }
+  if (!bcrypt.compareSync(String(currentPassword || ''), existing.password_hash)) {
+    const e = new Error('Mot de passe actuel incorrect.'); e.status = 400; throw e;
+  }
+  if (bcrypt.compareSync(np, existing.password_hash)) {
+    const e = new Error('Le nouveau mot de passe doit être différent de l\'ancien.'); e.status = 400; throw e;
+  }
+  await run('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2',
+    [bcrypt.hashSync(np, 10), userId]);
+  return loadUserWithRoles(userId);
+}
+
 async function addRole(userId, entityId, roleCode) {
   const row = await one(
     `INSERT INTO user_entity_roles (user_id, entity_id, role_code) VALUES ($1,$2,$3)
@@ -251,7 +292,7 @@ async function getRoleById(roleRowId) {
 }
 
 async function listUsers() {
-  const users = await all('SELECT id, nom, prenom, email, actif, access_status, telephone, fonction, created_at FROM users ORDER BY nom, prenom');
+  const users = await all('SELECT id, nom, prenom, email, actif, access_status, telephone, fonction, must_change_password, created_at FROM users ORDER BY nom, prenom');
   const roles = await all(
     `SELECT uer.id, uer.user_id, uer.entity_id, e.code AS entity_code, uer.role_code
      FROM user_entity_roles uer LEFT JOIN entities e ON e.id = uer.entity_id`
@@ -274,4 +315,5 @@ module.exports = {
   addRole, addRoleAllEntities, removeRole, getRoleById, listUsers,
   setSubModuleAccess, revokeSubModuleAccess, grantBusinessUnit, grantAllBusinessUnits, revokeBusinessUnit,
   getUserAccessBundle, applyAccessBundle, recordLogin, setSessionId,
+  setMustChangePassword, eligibleUserIds, changeOwnPassword,
 };

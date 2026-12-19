@@ -55,4 +55,20 @@ router.get('/me', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Changement de mot de passe par l'utilisateur lui-même (écran « profil » ou changement imposé à la
+// connexion). Vérifie le mot de passe actuel, pose le nouveau et lève l'obligation de changement.
+router.post('/change-password', requireAuth, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Mot de passe actuel et nouveau mot de passe requis.' });
+    }
+    const full = await usersService.changeOwnPassword(req.user.id, { currentPassword, newPassword });
+    res.json({ user: full });
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
 module.exports = router;
