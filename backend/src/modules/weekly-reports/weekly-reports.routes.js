@@ -7,7 +7,7 @@ const {
 const { GABARITS } = require('./weekly.gabarits');
 const svc = require('./weekly.service');
 const { computeKpis, synthese } = require('./weekly.synthese');
-const { generateReportPdf, generateSynthesePdf } = require('./weekly.pdf');
+const { generateReportPdf, generateSynthesePdf, generateProgressionPdf } = require('./weekly.pdf');
 
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
 
@@ -99,6 +99,25 @@ router.get('/progression', requireAny, async (req, res, next) => {
     }
     const weeks = Math.min(Math.max(Number(req.query.weeks) || 8, 2), 26);
     res.json(await progression({ visibleBU: synthScope(req.user), businessUnitId, weeks }));
+  } catch (e) { next(e); }
+});
+
+router.get('/progression.pdf', requireAny, async (req, res, next) => {
+  try {
+    const { progression } = require('./weekly.progression');
+    let businessUnitId = req.query.business_unit_id ? Number(req.query.business_unit_id) : null;
+    if (businessUnitId && !reportVisible(req.user, businessUnitId)) {
+      return res.status(403).json({ error: 'Accès refusé à cette Business Unit.' });
+    }
+    const weeks = Math.min(Math.max(Number(req.query.weeks) || 8, 2), 26);
+    const data = await progression({ visibleBU: synthScope(req.user), businessUnitId, weeks });
+    const bu = businessUnitId ? data.bus.find((b) => b.bu_id === businessUnitId) : null;
+    const points = bu ? bu.points : data.groupe;
+    const volLabel = bu ? (points.find((p) => p.volume_label)?.volume_label || 'Volume') : 'Volume';
+    const pdf = await generateProgressionPdf(points, { title: bu ? bu.bu_nom : 'Groupe — toutes les BU', isBu: !!bu, volLabel });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="progression-${bu ? bu.bu_code : 'groupe'}.pdf"`);
+    res.send(pdf);
   } catch (e) { next(e); }
 });
 

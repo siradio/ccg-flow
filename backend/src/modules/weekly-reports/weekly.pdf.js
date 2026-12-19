@@ -136,4 +136,70 @@ async function generateSynthesePdf({ semaine_du, semaine_au, rows, totals }) {
   }, { footerNote: '' });
 }
 
-module.exports = { generateReportPdf, generateSynthesePdf };
+// --- PDF de PROGRESSION (séries multi-semaines) ------------------------------
+const { drawLineChart, drawBarChart } = require('../reporting/report-chart');
+
+// points = [{ semaine_du, semaine_au, ca, objectif_ca, pct_ca, volume, tresorerie, gasoil, alertes, daily }]
+// opts : { title, isBu, volLabel, inclutDimanche, dailyLabels }
+async function generateProgressionPdf(points, opts = {}) {
+  const { title = 'Progression', isBu = false, volLabel = 'Volume' } = opts;
+  const labels = points.map((p) => frDate(p.semaine_du));
+  const last = points.length ? points[points.length - 1] : null;
+  const JOURS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+  return renderPdf((doc) => {
+    renderLetterhead(doc, 'Rapport de progression — Rapport hebdomadaire BU', null);
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(title);
+    doc.fontSize(9).font('Helvetica').fillColor(MUTED_GRAY)
+      .text(`${points.length} semaine(s) — du ${frDate(points[0]?.semaine_du)} au ${frDate(last?.semaine_au)}`);
+    doc.moveDown(0.5).fillColor('black');
+
+    // 1) CA réalisé vs objectif
+    doc.fontSize(10).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('CA réalisé vs objectif (GNF)'); doc.moveDown(0.2).fillColor('black');
+    drawLineChart(doc, { labels, series: [
+      { name: 'CA réalisé', points: points.map((p) => p.ca || 0) },
+      { name: 'Objectif', points: points.map((p) => p.objectif_ca || 0) },
+    ] });
+
+    // 2) % objectif
+    if (doc.y > doc.page.height - 260) doc.addPage();
+    doc.moveDown(0.3).fontSize(10).font('Helvetica-Bold').fillColor(BRAND_NAVY).text("% d'objectif CA"); doc.moveDown(0.2).fillColor('black');
+    drawLineChart(doc, { labels, series: [{ name: '% objectif', points: points.map((p) => p.pct_ca || 0) }] });
+
+    // 3) Trésorerie
+    if (doc.y > doc.page.height - 260) doc.addPage();
+    doc.moveDown(0.3).fontSize(10).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Trésorerie disponible (GNF)'); doc.moveDown(0.2).fillColor('black');
+    drawLineChart(doc, { labels, series: [{ name: 'Trésorerie', points: points.map((p) => p.tresorerie || 0) }] });
+
+    // 4) Profil journalier de la dernière semaine (BU uniquement)
+    if (isBu && last && Array.isArray(last.daily)) {
+      const nb = last.inclut_dimanche ? 7 : 6;
+      const items = last.daily.slice(0, nb).map((q, i) => ({ label: JOURS[i], value: Number(q) || 0 }));
+      if (items.some((it) => it.value)) {
+        if (doc.y > doc.page.height - 240) doc.addPage();
+        doc.moveDown(0.3).fontSize(10).font('Helvetica-Bold').fillColor(BRAND_NAVY)
+          .text(`Profil journalier — semaine du ${frDate(last.semaine_du)}`); doc.moveDown(0.2).fillColor('black');
+        drawBarChart(doc, { items });
+      }
+    }
+
+    // 5) Tableau récapitulatif
+    if (doc.y > doc.page.height - 200) doc.addPage();
+    doc.moveDown(0.4).fontSize(10).font('Helvetica-Bold').fillColor(BRAND_NAVY).text('Détail par semaine'); doc.moveDown(0.3).fillColor('black');
+    const cols = [
+      { key: 'sem', label: 'Semaine', width: 95 },
+      { key: 'ca', label: 'CA', width: 80, align: 'right' },
+      { key: 'obj', label: 'Objectif', width: 80, align: 'right' },
+      { key: 'pct', label: '% obj.', width: 45, align: 'right' },
+      ...(isBu ? [{ key: 'vol', label: volLabel, width: 65, align: 'right' }] : []),
+      { key: 'treso', label: 'Trésorerie', width: 80, align: 'right' },
+      { key: 'al', label: 'Alertes', width: isBu ? 40 : 95, align: 'right' },
+    ];
+    simpleTable(doc, cols, points.map((p) => ({
+      sem: frDate(p.semaine_du), ca: money(p.ca || 0, 0), obj: money(p.objectif_ca || 0, 0),
+      pct: p.pct_ca != null ? money(p.pct_ca, 0) : '—', vol: money(p.volume || 0, 0),
+      treso: money(p.tresorerie || 0, 0), al: String(p.alertes || 0),
+    })));
+  }, { footerNote: '' });
+}
+
+module.exports = { generateReportPdf, generateSynthesePdf, generateProgressionPdf };
