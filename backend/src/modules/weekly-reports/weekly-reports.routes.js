@@ -136,7 +136,9 @@ router.get('/dashboard', requireSubModule(DASHBOARD), async (req, res, next) => 
 
     const whWk = scope !== null ? 'WHERE business_unit_id = ANY($1)' : '';
     const P = scope !== null ? [scope] : [];
-    const lastWk = await one(`SELECT MAX(semaine_du) AS d FROM weekly_reports ${whWk}`, P);
+    // ::text → pg renvoie 'AAAA-MM-JJ' (sinon il parse le type `date` en objet Date JS,
+    // et String(Date).slice(0,10) donnerait "Mon Dec 14" → 22007 sur la requête de complétion).
+    const lastWk = await one(`SELECT MAX(semaine_du)::text AS d FROM weekly_reports ${whWk}`, P);
 
     let semaine_du = null, semaine_au = null, totals = {}, bus = [], completion = null;
     if (lastWk?.d) {
