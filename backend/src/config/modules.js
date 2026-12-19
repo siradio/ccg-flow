@@ -142,6 +142,7 @@ const MODULES = [
     subModules: [
       { key: 'rapports_hebdo.saisie', label: 'Saisie du rapport (par BU)' },
       { key: 'rapports_hebdo.synthese', label: 'Synthèse groupe & vision transverse (Direction)' },
+      { key: 'rapports_hebdo.dashboard', label: 'Dashboard de pilotage (indicateurs transverses)' },
     ],
   },
   { key: 'liens', label: 'Liens utiles', subModules: [] },

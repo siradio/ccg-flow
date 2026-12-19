@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ResponsiveContainer, ComposedChart, BarChart, Bar, Line, CartesianGrid, XAxis, YAxis, Tooltip, Legend, ReferenceLine,
+  PieChart, Pie, Cell,
 } from 'recharts';
 import client from '../../api/client';
 import { useAuth, hasSubModuleLevel, isSuperAdmin, canWriteBusinessUnit } from '../../auth/AuthContext';
@@ -11,6 +12,7 @@ import { useAuth, hasSubModuleLevel, isSuperAdmin, canWriteBusinessUnit } from '
 // rapports_hebdo.synthese) voit toutes les BU.
 const SAISIE = 'rapports_hebdo.saisie';
 const SYNTHESE = 'rapports_hebdo.synthese';
+const DASHBOARD = 'rapports_hebdo.dashboard';
 
 const STATUTS = {
   brouillon: { label: 'Brouillon', bg: 'rgba(107,114,128,0.15)', fg: '#6b7280' },
@@ -35,6 +37,9 @@ export default function RapportsHebdoList() {
   const navigate = useNavigate();
   const canCreate = hasSubModuleLevel(user, SAISIE, 'ajout');
   const seeAll = isSuperAdmin(user) || hasSubModuleLevel(user, SYNTHESE);
+  const canDash = isSuperAdmin(user) || hasSubModuleLevel(user, DASHBOARD);
+  // Accès à la liste des rapports (saisie ou synthèse). Un rôle « pilotage » seul ne l'a pas.
+  const canList = seeAll || hasSubModuleLevel(user, SAISIE);
 
   const [bus, setBus] = useState([]);
   const [gabarits, setGabarits] = useState({});
@@ -44,7 +49,7 @@ export default function RapportsHebdoList() {
   const [fBu, setFBu] = useState('');
   const [msg, setMsg] = useState(null);
   const [showNew, setShowNew] = useState(false);
-  const [view, setView] = useState('list'); // 'list' | 'synthese'
+  const [view, setView] = useState(canDash && !canList ? 'dashboard' : 'list'); // 'dashboard' | 'list' | 'progression' | 'synthese'
   const [synthWeek, setSynthWeek] = useState(mondayOf());
   const [synth, setSynth] = useState(null);
   const [synthLoading, setSynthLoading] = useState(false);
@@ -52,8 +57,12 @@ export default function RapportsHebdoList() {
   const [progWeeks, setProgWeeks] = useState(8);
   const [prog, setProg] = useState(null);
   const [progLoading, setProgLoading] = useState(false);
+  const [dashWeeks, setDashWeeks] = useState(8);
+  const [dash, setDash] = useState(null);
+  const [dashLoading, setDashLoading] = useState(false);
 
   const load = () => {
+    if (!canList) { setLoading(false); return; } // rôle « pilotage » seul : pas d'accès liste
     setLoading(true);
     const params = {};
     if (fStatut) params.statut = fStatut;
@@ -89,6 +98,15 @@ export default function RapportsHebdoList() {
       .finally(() => setProgLoading(false));
   };
   useEffect(() => { if (view === 'progression') loadProgression(); }, [view, progBu, progWeeks]);
+
+  const loadDashboard = () => {
+    setDashLoading(true);
+    client.get('/weekly-reports/dashboard', { params: { weeks: dashWeeks } })
+      .then((r) => setDash(r.data))
+      .catch((e) => setMsg({ type: 'error', text: e.response?.data?.error || 'Dashboard indisponible.' }))
+      .finally(() => setDashLoading(false));
+  };
+  useEffect(() => { if (view === 'dashboard') loadDashboard(); }, [view, dashWeeks]);
 
   // BU accessibles pour le sélecteur de progression (transverse → toutes ; sinon → BU accordées).
   const progBus = useMemo(
@@ -128,7 +146,7 @@ export default function RapportsHebdoList() {
       </div>
 
       <div style={{ display: 'inline-flex', gap: 4, background: 'rgba(128,128,128,0.12)', borderRadius: 12, padding: 4, marginBottom: 14 }}>
-        {[['list', 'Rapports'], ['progression', 'Progression'], ...(seeAll ? [['synthese', 'Synthèse groupe']] : [])].map(([k, lbl]) => (
+        {[...(canDash ? [['dashboard', '📊 Pilotage']] : []), ['list', 'Rapports'], ['progression', 'Progression'], ...(seeAll ? [['synthese', 'Synthèse groupe']] : [])].map(([k, lbl]) => (
           <button key={k} type="button" onClick={() => setView(k)}
             style={{ border: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, fontSize: 13.5, padding: '7px 18px', borderRadius: 9,
               background: view === k ? 'var(--color-primary,#4f46e5)' : 'transparent', color: view === k ? '#fff' : 'var(--color-text-muted,#6b7280)' }}>{lbl}</button>
@@ -137,7 +155,9 @@ export default function RapportsHebdoList() {
 
       {msg && <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 8, background: msg.type === 'error' ? 'rgba(220,38,38,0.1)' : 'rgba(22,163,74,0.1)', color: msg.type === 'error' ? '#dc2626' : '#16a34a' }}>{msg.text}</div>}
 
-      {view === 'progression' ? (
+      {view === 'dashboard' ? (
+        <DashboardView dash={dash} loading={dashLoading} weeks={dashWeeks} setWeeks={setDashWeeks} />
+      ) : view === 'progression' ? (
         <ProgressionView prog={prog} loading={progLoading} seeAll={seeAll} bus={progBus}
           buId={progBu} setBuId={setProgBu} weeks={progWeeks} setWeeks={setProgWeeks} />
       ) : view === 'synthese' ? (
@@ -271,6 +291,148 @@ function ChartCard({ title, hint, children }) {
         {hint && <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--color-text-muted,#6b7280)' }}>{hint}</p>}
       </div>
       <ResponsiveContainer width="100%" height={230}>{children}</ResponsiveContainer>
+    </div>
+  );
+}
+
+const BU_PALETTE = ['#2454e0', '#16a34a', '#b45309', '#7c3aed', '#dc2626', '#0891b2', '#ca8a04', '#db2777'];
+const pctColorVal = (p) => (p == null ? '#9ca3af' : p >= 100 ? '#16a34a' : p >= 80 ? '#d97706' : '#dc2626');
+
+function HeroKpi({ label, value, sub, subColor }) {
+  return (
+    <div style={{ background: 'rgba(255,255,255,0.13)', borderRadius: 16, padding: '14px 18px', minWidth: 150, flex: '1 1 150px', backdropFilter: 'blur(4px)' }}>
+      <div style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.05em', opacity: 0.85 }}>{label}</div>
+      <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums', marginTop: 4 }}>{value}</div>
+      {sub && <div style={{ fontSize: 12, marginTop: 3, color: subColor || 'rgba(255,255,255,0.9)', fontWeight: subColor ? 700 : 400 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function DashboardView({ dash, loading, weeks, setWeeks }) {
+  if (loading && !dash) return <p style={{ color: 'var(--color-text-muted,#6b7280)' }}>Chargement…</p>;
+  if (!dash) return null;
+  const t = dash.totals || {};
+  const bus = (dash.bus || []);
+  const groupe = (dash.groupe || []);
+  const comp = dash.completion || {};
+  const groupeData = groupe.map((p) => ({ sem: d10(p.semaine_du), ca: p.ca ?? 0, objectif: p.objectif_ca ?? 0, tresorerie: p.tresorerie ?? 0 }));
+  const ranking = [...bus].map((b) => ({ name: b.bu_nom, pct: b.pct_ca ?? 0 })).sort((a, b) => b.pct - a.pct);
+  const caParBu = bus.filter((b) => (b.ca || 0) > 0).map((b) => ({ name: b.bu_nom, value: b.ca }));
+  const totalCaBu = caParBu.reduce((s, b) => s + b.value, 0) || 1;
+  const flagged = bus.filter((b) => (b.alertes || 0) > 0 || (b.pct_ca != null && b.pct_ca < 80));
+  const compPct = comp.attendu ? Math.round((comp.saisis / comp.attendu) * 100) : null;
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        <span style={{ fontSize: 13.5, color: 'var(--color-text-muted,#6b7280)' }}>
+          {dash.semaine_du ? <>Semaine du <strong>{d10(dash.semaine_du)}</strong> au <strong>{d10(dash.semaine_au)}</strong></> : 'Aucune semaine saisie'}
+        </span>
+        <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} style={{ ...selStyle, marginLeft: 'auto' }}>
+          {[4, 8, 12, 26].map((w) => <option key={w} value={w}>{w} dernières semaines</option>)}
+        </select>
+      </div>
+
+      {/* Bandeau héros */}
+      <div style={{ background: 'linear-gradient(130deg, #4338ca 0%, #2454e0 55%, #0e7490 100%)', color: '#fff', borderRadius: 20, padding: '20px 22px', marginBottom: 18, boxShadow: '0 12px 30px -12px rgba(30,40,120,0.5)' }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <HeroKpi label="CA groupe (semaine)" value={gnf(t.ca || 0)} sub="GNF" />
+          <HeroKpi label="% d'objectif" value={t.pct_ca == null ? '—' : `${t.pct_ca} %`}
+            sub={t.pct_ca == null ? '' : t.pct_ca >= 100 ? '✓ objectif atteint' : `objectif ${gnf(t.objectif_ca || 0)}`}
+            subColor={t.pct_ca == null ? undefined : t.pct_ca >= 100 ? '#86efac' : t.pct_ca >= 80 ? '#fde68a' : '#fecaca'} />
+          <HeroKpi label="Trésorerie groupe" value={gnf(t.tresorerie || 0)} sub="GNF" />
+          <HeroKpi label="Gasoil (semaine)" value={gnf(t.gasoil || 0)} sub="litres" />
+          <HeroKpi label="Alertes" value={gnf(t.alertes || 0)}
+            sub={(t.alertes || 0) > 0 ? '⚠ à traiter' : 'aucune'} subColor={(t.alertes || 0) > 0 ? '#fecaca' : '#86efac'} />
+          <HeroKpi label="Complétion BU" value={comp.attendu ? `${comp.saisis}/${comp.attendu}` : '—'}
+            sub={compPct == null ? '' : `${compPct}% · ${comp.valides || 0} validé(s)`} />
+        </div>
+      </div>
+
+      {/* Graphes */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14, marginBottom: 16 }}>
+        <ChartCard title="CA groupe vs objectif" hint="Barres = CA réalisé · ligne = objectif (GNF)">
+          <ComposedChart data={groupeData} margin={{ top: 6, right: 10, left: 4, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.15)" />
+            <XAxis dataKey="sem" tick={CHART_AXIS} />
+            <YAxis tickFormatter={compactNum} tick={CHART_AXIS} width={46} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v) => gnf(v) + ' GNF'} />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Bar dataKey="ca" name="CA réalisé" fill="#4338ca" radius={[3, 3, 0, 0]} maxBarSize={40} />
+            <Line type="monotone" dataKey="objectif" name="Objectif" stroke="#f59e0b" strokeWidth={2} dot={false} />
+          </ComposedChart>
+        </ChartCard>
+
+        <ChartCard title="Classement des BU — % d'objectif" hint="Semaine en cours">
+          <BarChart data={ranking} layout="vertical" margin={{ top: 6, right: 24, left: 6, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.15)" horizontal={false} />
+            <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={CHART_AXIS} />
+            <YAxis type="category" dataKey="name" tick={{ ...CHART_AXIS, fontSize: 11 }} width={120} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v} %`} />
+            <ReferenceLine x={100} stroke="#16a34a" strokeDasharray="4 4" />
+            <Bar dataKey="pct" name="% objectif" radius={[0, 4, 4, 0]} maxBarSize={26}>
+              {ranking.map((r, i) => <Cell key={i} fill={pctColorVal(r.pct)} />)}
+            </Bar>
+          </BarChart>
+        </ChartCard>
+
+        {caParBu.length > 0 && (
+          <ChartCard title="Répartition du CA par BU" hint="Part de chaque BU dans le CA de la semaine">
+            <PieChart margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
+              <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${gnf(v)} GNF (${Math.round((v / totalCaBu) * 100)} %)`} />
+              <Legend wrapperStyle={{ fontSize: 11.5 }} />
+              <Pie data={caParBu} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={48} outerRadius={78} paddingAngle={2}>
+                {caParBu.map((e, i) => <Cell key={i} fill={BU_PALETTE[i % BU_PALETTE.length]} />)}
+              </Pie>
+            </PieChart>
+          </ChartCard>
+        )}
+
+        <ChartCard title="Trésorerie groupe" hint="Évolution de la trésorerie disponible (GNF)">
+          <ComposedChart data={groupeData} margin={{ top: 6, right: 10, left: 4, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.15)" />
+            <XAxis dataKey="sem" tick={CHART_AXIS} />
+            <YAxis tickFormatter={compactNum} tick={CHART_AXIS} width={46} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v) => gnf(v) + ' GNF'} />
+            <Line type="monotone" dataKey="tresorerie" name="Trésorerie" stroke="#0891b2" strokeWidth={2} dot={{ r: 3 }} />
+          </ComposedChart>
+        </ChartCard>
+      </div>
+
+      {/* Cartes par BU */}
+      <h3 style={{ margin: '4px 0 10px', fontSize: 15 }}>Détail par Business Unit — semaine du {d10(dash.semaine_du)}</h3>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12, marginBottom: 18 }}>
+        {bus.length === 0 && <p style={{ color: 'var(--color-text-muted,#6b7280)' }}>Aucun rapport pour la dernière semaine.</p>}
+        {bus.map((b) => (
+          <div key={b.report_id} style={{ border: '1px solid rgba(128,128,128,0.2)', borderRadius: 12, padding: 14, background: 'var(--color-surface,#fff)', borderLeft: `4px solid ${pctColorVal(b.pct_ca)}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+              <strong style={{ fontSize: 14 }}>{b.bu_nom}</strong>
+              <Badge statut={b.statut} />
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 800, marginTop: 8, fontVariantNumeric: 'tabular-nums' }}>{gnf(b.ca)} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--color-text-muted,#6b7280)' }}>GNF</span></div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: pctColorVal(b.pct_ca) }}>{b.pct_ca == null ? '—' : `${b.pct_ca} % de l'objectif`}</div>
+            <div style={{ display: 'flex', gap: 14, marginTop: 8, fontSize: 12, color: 'var(--color-text-muted,#6b7280)' }}>
+              <span>{b.volume_label || 'Volume'} : <strong style={{ color: 'var(--color-text,#111)' }}>{gnf(b.volume)}</strong></span>
+              <span>Alertes : <strong style={{ color: (b.alertes || 0) > 0 ? '#dc2626' : 'var(--color-text,#111)' }}>{b.alertes || 0}</strong></span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Panneau d'alertes */}
+      {flagged.length > 0 && (
+        <div style={{ border: '1px solid rgba(220,38,38,0.3)', background: 'rgba(220,38,38,0.06)', borderRadius: 12, padding: '14px 16px' }}>
+          <div style={{ fontWeight: 700, color: '#b91c1c', marginBottom: 8 }}>⚠ Points d'attention ({flagged.length})</div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5 }}>
+            {flagged.map((b) => (
+              <li key={b.report_id} style={{ marginBottom: 4 }}>
+                <strong>{b.bu_nom}</strong> — {b.pct_ca != null && b.pct_ca < 80 ? `objectif à ${b.pct_ca} %` : 'objectif OK'}
+                {(b.alertes || 0) > 0 ? `, ${b.alertes} alerte(s) stock/couverture` : ''}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

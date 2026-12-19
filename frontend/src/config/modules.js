@@ -30,6 +30,7 @@ export const MODULE_SUB_KEYS = {
   // Lot 2 : contrôles production + échantillonnage ; Lot 3 : non-conformités + libération ;
   // Lot 4 : contrôle expéditions + tableau de bord).
   qhse: ['qhse.labo', 'qhse.production', 'qhse.sampling', 'qhse.nc', 'qhse.liberation', 'qhse.expeditions', 'qhse.dashboard', 'qhse.complaints', 'qhse.supplier_eval', 'qhse.equipment', 'qhse.audits', 'qhse.hygiene', 'qhse.sst_risks', 'qhse.sst_accidents', 'qhse.documents', 'qhse.actions', 'qhse.referentiels'],
+  rapports_hebdo: ['rapports_hebdo.saisie', 'rapports_hebdo.synthese', 'rapports_hebdo.dashboard'],
   referentiels: [
     'referentiels.entities', 'referentiels.sites', 'referentiels.warehouses', 'referentiels.machines',
     'referentiels.products', 'referentiels.product_categories', 'referentiels.business_units', 'referentiels.suppliers',

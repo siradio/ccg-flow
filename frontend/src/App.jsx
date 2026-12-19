@@ -274,7 +274,7 @@ export default function App() {
         <Route path="commerce/:type" element={<RequireModule subModule={['commerce.commerciaux', 'commerce.parametres']}><CommerceIndex /></RequireModule>} />
         <Route path="production/releve" element={<RequireModule subModule="production.releve"><ProductionReleve /></RequireModule>} />
         <Route path="production/suivi" element={<RequireModule subModule="production.suivi"><ProductionReleve /></RequireModule>} />
-        <Route path="rapports-hebdo" element={<RequireModule subModule={['rapports_hebdo.saisie', 'rapports_hebdo.synthese']}><RapportsHebdoList /></RequireModule>} />
+        <Route path="rapports-hebdo" element={<RequireModule subModule={['rapports_hebdo.saisie', 'rapports_hebdo.synthese', 'rapports_hebdo.dashboard']}><RapportsHebdoList /></RequireModule>} />
         <Route path="rapports-hebdo/:id" element={<RequireModule subModule={['rapports_hebdo.saisie', 'rapports_hebdo.synthese']}><RapportHebdoDetail /></RequireModule>} />
         <Route path="prices/historique" element={<RequireModule subModule="referentiels.prix"><PricesHistoryPage /></RequireModule>} />
         <Route path="prices/graphique" element={<RequireModule subModule="referentiels.prix"><PricesChartPage /></RequireModule>} />

@@ -4,6 +4,7 @@ const {
   requireSubModule, hasSubModuleLevel, isSuperAdmin,
   canWriteBusinessUnit, visibleBusinessUnitIds,
 } = require('../../middleware/permissions');
+const { all, one } = require('../../db');
 const { GABARITS } = require('./weekly.gabarits');
 const svc = require('./weekly.service');
 const { computeKpis, synthese } = require('./weekly.synthese');
@@ -19,6 +20,7 @@ router.use(requireAuth);
 
 const SAISIE = 'rapports_hebdo.saisie';
 const SYNTHESE = 'rapports_hebdo.synthese';
+const DASHBOARD = 'rapports_hebdo.dashboard';
 
 // L'utilisateur a-t-il la vision transverse (toutes BU) ?
 const canSeeAll = (user) => isSuperAdmin(user) || hasSubModuleLevel(user, SYNTHESE, 'consultation');
@@ -118,6 +120,47 @@ router.get('/progression.pdf', requireAny, async (req, res, next) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="progression-${bu ? bu.bu_code : 'groupe'}.pdf"`);
     res.send(pdf);
+  } catch (e) { next(e); }
+});
+
+// --- DASHBOARD DE PILOTAGE (sous-module dédié, transverse) -------------------
+// Agrège en un appel : semaine courante (synthèse groupe + lignes par BU),
+// tendance multi-semaines (CA/objectif/trésorerie/alertes), classement des BU,
+// panneau d'alertes et taux de complétion (BU ayant saisi cette semaine).
+router.get('/dashboard', requireSubModule(DASHBOARD), async (req, res, next) => {
+  try {
+    const { progression } = require('./weekly.progression');
+    // Scope : pilotage = transverse (toutes BU). (Le sous-module est déjà requis.)
+    const scope = canSeeAll(req.user) || hasSubModuleLevel(req.user, DASHBOARD) ? null : visibleBusinessUnitIds(req.user);
+    const weeks = Math.min(Math.max(Number(req.query.weeks) || 8, 2), 26);
+
+    const whWk = scope !== null ? 'WHERE business_unit_id = ANY($1)' : '';
+    const P = scope !== null ? [scope] : [];
+    const lastWk = await one(`SELECT MAX(semaine_du) AS d FROM weekly_reports ${whWk}`, P);
+
+    let semaine_du = null, semaine_au = null, totals = {}, bus = [], completion = null;
+    if (lastWk?.d) {
+      semaine_du = String(lastWk.d).slice(0, 10);
+      const s = await synthese({ semaineDu: semaine_du, visibleBU: scope });
+      semaine_au = s.semaine_au; totals = s.totals; bus = s.rows;
+      // Complétion : BU contributrices (au moins un rapport déjà saisi un jour) vs rapports de la semaine.
+      const whWk2 = scope !== null ? 'AND business_unit_id = ANY($2)' : '';
+      const expected = await one(
+        `SELECT COUNT(DISTINCT business_unit_id)::int AS n FROM weekly_reports WHERE 1=1 ${scope !== null ? 'AND business_unit_id = ANY($1)' : ''}`,
+        scope !== null ? [scope] : []);
+      const wk = await one(
+        `SELECT COUNT(*)::int AS saisis,
+                COUNT(*) FILTER (WHERE statut = 'soumis')::int AS soumis,
+                COUNT(*) FILTER (WHERE statut = 'valide')::int AS valides,
+                COUNT(*) FILTER (WHERE statut = 'brouillon')::int AS brouillons
+           FROM weekly_reports WHERE semaine_du = $1 ${whWk2}`,
+        scope !== null ? [semaine_du, scope] : [semaine_du]);
+      completion = { attendu: expected.n, saisis: wk.saisis, soumis: wk.soumis, valides: wk.valides, brouillons: wk.brouillons };
+    }
+
+    const prog = await progression({ visibleBU: scope, businessUnitId: null, weeks });
+
+    res.json({ semaine_du, semaine_au, totals, bus, completion, groupe: prog.groupe, buSeries: prog.bus });
   } catch (e) { next(e); }
 });
 
