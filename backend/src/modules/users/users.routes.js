@@ -98,7 +98,7 @@ router.post('/:id/set-password', requireAuth, requireUserAdmin, async (req, res,
     const user = await usersService.findById(Number(req.params.id));
     if (!user) return res.status(404).json({ error: 'Utilisateur introuvable.' });
 
-    const { password, notify } = req.body || {};
+    const { password, notify, forceChange } = req.body || {};
     const typed = (password || '').trim();
     if (typed && typed.length < 8) {
       return res.status(400).json({ error: 'Mot de passe trop court (8 caractères minimum).' });
@@ -106,6 +106,9 @@ router.post('/:id/set-password', requireAuth, requireUserAdmin, async (req, res,
     const generated = !typed;
     const newPassword = typed || generatePassword();
     await usersService.updateUser(user.id, { password: newPassword });
+    // Option : imposer à l'utilisateur de choisir son propre mot de passe à la prochaine connexion
+    // (utile après la remise d'un mot de passe temporaire).
+    if (forceChange) await usersService.setMustChangePassword([user.id], true);
 
     const notification = { requested: !!notify, sent: false };
     if (notify) {
@@ -122,6 +125,38 @@ router.post('/:id/set-password', requireAuth, requireUserAdmin, async (req, res,
     // Mot de passe renvoyé UNIQUEMENT quand il a été généré côté serveur (jamais celui saisi par
     // l'admin, qu'il connaît déjà), pour permettre un repli manuel.
     res.json({ notification, generatedPassword: generated ? newPassword : undefined });
+  } catch (e) { next(e); }
+});
+
+// Oblige un lot d'utilisateurs à changer de mot de passe à la prochaine connexion (ou lève
+// l'obligation). EN MASSE : body { ids: [...] } pour une sélection, ou { all: true } pour tous les
+// comptes actifs (hors l'administrateur courant). { value: false } pour annuler l'obligation.
+// Déclarée AVANT « /:id/... » (segment unique, pas de capture par le paramètre d'id).
+router.post('/force-password-change', requireAuth, requireUserAdmin, async (req, res, next) => {
+  try {
+    const { ids, all, value = true } = req.body || {};
+    let targetIds;
+    if (all) {
+      // « Tous » n'impose jamais l'obligation à l'admin qui déclenche l'action (il resterait bloqué
+      // sur l'écran de changement sans l'avoir choisi) ; il peut se l'imposer individuellement.
+      targetIds = await usersService.eligibleUserIds(value ? req.user.id : null);
+    } else if (Array.isArray(ids) && ids.length) {
+      targetIds = ids;
+    } else {
+      return res.status(400).json({ error: 'Fournir « ids » (sélection) ou « all: true ».' });
+    }
+    const count = await usersService.setMustChangePassword(targetIds, !!value);
+    res.json({ count, value: !!value });
+  } catch (e) { next(e); }
+});
+
+// Idem, INDIVIDUEL : POST /:id/force-password-change ({ value } optionnel, true par défaut).
+router.post('/:id/force-password-change', requireAuth, requireUserAdmin, async (req, res, next) => {
+  try {
+    const value = req.body && req.body.value === false ? false : true;
+    const count = await usersService.setMustChangePassword([Number(req.params.id)], value);
+    if (!count) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    res.json({ count, value });
   } catch (e) { next(e); }
 });
 

@@ -79,17 +79,21 @@ async function generateFicheQualificationPdf({ dossier, resultats }) {
       ['Statut', STATUT_LBL[dossier.statut] || dossier.statut],
     ]);
 
+    // Réception = champs de saisie manuelle : on indique explicitement « Non renseigné » quand ils
+    // sont vides (plus parlant qu'un « — » pour un volet qui reste à compléter à la réception).
+    const NR = 'Non renseigné';
+    const dOrNR = (v) => (v ? frDate(v) : NR);
     sectionTitle(doc, 'Réception de l\'échantillon');
     kv(doc, [
-      ['Date de réception', frDate(dossier.date_reception)],
-      ['Reçu par', dossier.recu_par || '—'],
-      ['Référence du produit', dossier.reference_produit || '—'],
-      ['Date de production', frDate(dossier.date_production)],
-      ['Date d\'expiration', frDate(dossier.date_expiration)],
-      ['Quantité reçue', dossier.quantite_recue != null ? `${dossier.quantite_recue} ${dossier.unite_echantillon || ''}`.trim() : '—'],
-      ['N° lot échantillon', dossier.numero_lot_echantillon || '—'],
-      ['Code interne', dossier.code_echantillon || '—'],
-      ['État à réception', dossier.etat_echantillon || '—'],
+      ['Date de réception', dOrNR(dossier.date_reception)],
+      ['Reçu par', dossier.recu_par || NR],
+      ['Référence du produit', dossier.reference_produit || NR],
+      ['Date de production', dOrNR(dossier.date_production)],
+      ['Date d\'expiration', dOrNR(dossier.date_expiration)],
+      ['Quantité reçue', dossier.quantite_recue != null ? `${dossier.quantite_recue} ${dossier.unite_echantillon || ''}`.trim() : NR],
+      ['N° lot échantillon', dossier.numero_lot_echantillon || NR],
+      ['Code interne', dossier.code_echantillon || NR],
+      ['État à réception', dossier.etat_echantillon || NR],
     ]);
 
     sectionTitle(doc, 'Résultats d\'analyses');
