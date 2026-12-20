@@ -49,6 +49,8 @@ export default function RapportHebdoDetail() {
   const [busy, setBusy] = useState(false);
   const [confirmDlg, setConfirmDlg] = useState(null); // { text, onOk } — modale de confirmation in-app
   const askConfirm = (text, onOk) => setConfirmDlg({ text, onOk });
+  const [products, setProducts] = useState([]);       // référentiel produit de la BU (sélecteur)
+  const [picker, setPicker] = useState(null);         // { line, section } — modale de choix produit
 
   const load = useCallback(() => {
     setLoading(true);
@@ -58,6 +60,11 @@ export default function RapportHebdoDetail() {
       .finally(() => setLoading(false));
   }, [id]);
   useEffect(load, [load]);
+  // Produits du référentiel de la BU (pour remplacer une référence par un produit du référentiel).
+  useEffect(() => {
+    if (!id) return;
+    client.get(`/weekly-reports/${id}/products`).then((r) => setProducts(r.data || [])).catch(() => {});
+  }, [id]);
 
   if (loading) return <p style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)' }}>Chargement…</p>;
   if (!report) return <p style={{ padding: 16 }}>{msg?.text || 'Rapport introuvable.'}</p>;
@@ -121,6 +128,10 @@ export default function RapportHebdoDetail() {
       .finally(() => setBusy(false));
   };
 
+  // Remplace la référence d'une ligne par un produit du référentiel (+ mémorisation optionnelle).
+  const linkProduct = (lineId, productId, remember) =>
+    act(`/weekly-reports/${id}/rows/${lineId}/link-product`, 'post', { product_id: productId, remember });
+
   const saveFixed = (section_key, line_key, data) => act(`/weekly-reports/${id}/lines/fixed`, 'put', { section_key, line_key, data });
   const saveRow = (lineId, data, libelle) => act(`/weekly-reports/${id}/rows/${lineId}`, 'put', { data, libelle });
   const addRow = (section_key) => act(`/weekly-reports/${id}/rows`, 'post', { section_key, data: {} });
@@ -175,13 +186,70 @@ export default function RapportHebdoDetail() {
 
       {report.sections.map((section) => (
         <Section key={section.key} section={section} editable={editable} dayCols={dayCols}
-          onSaveFixed={saveFixed} onSaveRow={saveRow} onAddRow={addRow} onDelRow={delRow} busy={busy} />
+          onSaveFixed={saveFixed} onSaveRow={saveRow} onAddRow={addRow} onDelRow={delRow}
+          onPickProduct={(line) => setPicker({ line, section })} busy={busy} />
       ))}
+
+      {picker && (
+        <ProductPicker
+          products={products}
+          line={picker.line}
+          section={picker.section}
+          busy={busy}
+          onClose={() => setPicker(null)}
+          onConfirm={(productId, remember) => { linkProduct(picker.line.id, productId, remember); setPicker(null); }}
+        />
+      )}
     </div>
   );
 }
 
-function Section({ section, editable, dayCols, onSaveFixed, onSaveRow, onAddRow, onDelRow, busy }) {
+// Modale : remplacer la référence « fichier » d'une ligne par un produit du référentiel de la BU.
+function ProductPicker({ products, line, section, busy, onClose, onConfirm }) {
+  const labelCol = (section.columns.find((c) => c.kind === 'label') || {}).key;
+  const current = (line.data && (line.data.ref_excel || line.data[labelCol])) || '';
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(line.data?.product_id || null);
+  const [remember, setRemember] = useState(true);
+  const nq = q.trim().toLowerCase();
+  const list = nq
+    ? products.filter((p) => `${p.designation} ${p.code || ''}`.toLowerCase().includes(nq))
+    : products;
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,27,51,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: 'var(--color-surface,#fff)', color: 'var(--color-text,#111)', borderRadius: 12, maxWidth: 560, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', padding: 22, display: 'flex', flexDirection: 'column', maxHeight: '85vh' }}>
+        <h3 style={{ margin: '0 0 4px', fontSize: 17 }}>Choisir le produit au référentiel</h3>
+        <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--color-text-muted,#4b5563)' }}>
+          Référence du fichier : <strong>{current || '—'}</strong>. Sélectionnez le produit correspondant pour remplacer son nom.
+        </p>
+        <input autoFocus type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un produit (nom ou code)…"
+          style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid rgba(128,128,128,0.4)', font: 'inherit', fontSize: 14, marginBottom: 10 }} />
+        <div style={{ overflowY: 'auto', border: '1px solid rgba(128,128,128,0.2)', borderRadius: 8, flex: 1, minHeight: 120 }}>
+          {list.length === 0 && <p style={{ padding: 14, margin: 0, color: 'var(--color-text-muted,#6b7280)', fontSize: 13 }}>Aucun produit {nq ? 'ne correspond' : 'dans le référentiel de cette BU'}.</p>}
+          {list.map((p) => (
+            <button key={p.id} type="button" onClick={() => setSel(p.id)}
+              style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderBottom: '1px solid rgba(128,128,128,0.12)', cursor: 'pointer', padding: '9px 12px', font: 'inherit', fontSize: 13.5,
+                background: sel === p.id ? 'rgba(37,99,235,0.14)' : 'transparent', fontWeight: sel === p.id ? 700 : 400 }}>
+              {p.designation}{p.code ? <span style={{ color: 'var(--color-text-muted,#6b7280)', fontWeight: 400 }}> · {p.code}</span> : ''}
+              {p.unite ? <span style={{ color: 'var(--color-text-muted,#9ca3af)', fontWeight: 400 }}> ({p.unite})</span> : ''}
+            </button>
+          ))}
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 16px', fontSize: 13.5, cursor: 'pointer' }}>
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Garder ce choix pour les prochaines saisies de cette BU
+        </label>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <button type="button" onClick={onClose} style={btnGhost}>Annuler</button>
+          <button type="button" disabled={!sel || busy} onClick={() => onConfirm(sel, remember)}
+            style={{ ...btnPrimary, opacity: (!sel || busy) ? 0.5 : 1 }}>Remplacer</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({ section, editable, dayCols, onSaveFixed, onSaveRow, onAddRow, onDelRow, onPickProduct, busy }) {
   const isRepeat = section.type === 'repeat';
   const nbDaily = section.columns.some((c) => c.daily) ? dayCols.length : 0;
   return (
@@ -211,7 +279,7 @@ function Section({ section, editable, dayCols, onSaveFixed, onSaveRow, onAddRow,
           <tbody>
             {section.lines.map((line) => (
               <Row key={line.id} section={section} line={line} isRepeat={isRepeat} editable={editable} dayCols={dayCols}
-                onSaveFixed={onSaveFixed} onSaveRow={onSaveRow} onDelRow={onDelRow} busy={busy} />
+                onSaveFixed={onSaveFixed} onSaveRow={onSaveRow} onDelRow={onDelRow} onPickProduct={onPickProduct} busy={busy} />
             ))}
             {isRepeat && section.lines.length === 0 && (
               <tr><td colSpan={section.columns.length + nbDaily + 1} style={{ padding: 16, color: 'var(--color-text-muted,#6b7280)', textAlign: 'center' }}>Aucune ligne.</td></tr>
@@ -241,7 +309,9 @@ function RefBadge({ d }) {
     return <span title={`Référentiel : ${d.ref_ref || ''} — à confirmer (Excel : ${d.ref_excel || ''}).`} style={refChip('#b45309', 'rgba(217,119,6,0.14)')}>≈ réf. à confirmer</span>;
   }
   if (d.ref_status === 'lie') {
-    return <span title={`Lié au référentiel${d.ref_code ? ` (${d.ref_code})` : ''}.`} style={refChip('#15803d', 'rgba(22,163,74,0.12)')}>✓ réf.</span>;
+    const memo = d.ref_alias ? ' · choix mémorisé' : (d.ref_manual ? ' · choix manuel' : '');
+    const tip = `Lié au référentiel${d.ref_code ? ` (${d.ref_code})` : ''}${memo}.`;
+    return <span title={tip} style={refChip('#15803d', 'rgba(22,163,74,0.12)')}>✓ réf.{d.ref_alias ? ' ★' : ''}</span>;
   }
   return null;
 }
@@ -276,7 +346,7 @@ function RefReconBanner({ sections }) {
   );
 }
 
-function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRow, onDelRow, busy }) {
+function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRow, onDelRow, onPickProduct, busy }) {
   const [buf, setBuf] = useState(line.data || {});
   useEffect(() => { setBuf(line.data || {}); }, [line.data]);
 
@@ -317,12 +387,23 @@ function Row({ section, line, isRepeat, editable, dayCols, onSaveFixed, onSaveRo
         // seulement si vide (ligne ajoutée manuellement) ; les références seedées s'affichent en toutes lettres.
         if (c.kind === 'label') {
           const hasVal = val !== undefined && val !== null && val !== '';
+          // Bouton de remplacement par un produit du référentiel (sections réconciliables, en édition).
+          const canPick = editable && isRepeat && !!onPickProduct;
           return (
             <td key={c.key} style={{ ...tdCell, minWidth: 170, maxWidth: 300, fontWeight: hasVal ? 500 : undefined, whiteSpace: 'normal', wordBreak: 'break-word' }}>
               {hasVal || !editable ? (<>{val || '—'}<RefBadge d={line.data} /></>) : (
                 <input type="text" value={val ?? ''} disabled={busy} placeholder="Libellé…"
                   onChange={(e) => onChange(c.key, e.target.value)} onBlur={onBlur}
                   style={{ width: '100%', minWidth: 150, padding: '6px 8px', borderRadius: 6, border: '1px solid #e5c200', background: '#fffdf0', color: '#1a1a1a', font: 'inherit', fontSize: 13 }} />
+              )}
+              {canPick && (
+                <div style={{ marginTop: 4 }}>
+                  <button type="button" disabled={busy} onClick={() => onPickProduct(line)}
+                    title="Remplacer par un produit du référentiel"
+                    style={{ border: '1px solid rgba(37,99,235,0.4)', background: 'rgba(37,99,235,0.06)', color: '#1d4ed8', cursor: 'pointer', fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999 }}>
+                    🔗 {line.data?.product_id ? 'Changer' : 'Choisir au référentiel'}
+                  </button>
+                </div>
               )}
             </td>
           );
