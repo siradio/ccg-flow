@@ -9,7 +9,7 @@ const { getGabarit } = require('./weekly.gabarits');
 const { computeSection } = require('./weekly.compute');
 const { buildPrefill } = require('./weekly.prefill');
 const { getBuSeed } = require('./weekly.seeds');
-const { loadBuProducts, annotateSectionRows, LABEL_COL } = require('./weekly.refmatch');
+const { loadBuProducts, loadAliases, annotateSectionRows, LABEL_COL, norm } = require('./weekly.refmatch');
 
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
@@ -114,10 +114,12 @@ async function createReport({ business_unit_id, gabarit, semaine_du, jours_trava
             [reportId, sectionKey, lineKey, JSON.stringify(patch)]);
         }
       }
-      // Réconciliation des libellés de référence avec le référentiel produit de la BU.
+      // Réconciliation des libellés de référence avec le référentiel produit de la BU
+      // (alias mémorisés prioritaires).
       const products = await loadBuProducts(business_unit_id);
+      const aliases = await loadAliases(business_unit_id);
       for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
-        annotateSectionRows(sectionKey, rows, products);
+        annotateSectionRows(sectionKey, rows, products, aliases);
         let ordre = 0;
         for (const row of rows) {
           await tx.run(
@@ -259,6 +261,7 @@ async function reconcileReferences(id, userId) {
   const header = await getReportHeader(id);
   if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
   const products = await loadBuProducts(header.business_unit_id);
+  const aliases = await loadAliases(header.business_unit_id);
   const tally = { lie: 0, approx: 0, manquant: 0 };
   await withTransaction(async (tx) => {
     for (const sectionKey of Object.keys(LABEL_COL)) {
@@ -267,16 +270,24 @@ async function reconcileReferences(id, userId) {
         [id, sectionKey]);
       for (const l of lines) {
         const data = { ...(l.data || {}) };
-        // Repart du libellé Excel d'origine s'il a déjà été lié, sinon du libellé courant.
         const labelCol = LABEL_COL[sectionKey];
+        // Un choix MANUEL non mémorisé (ref_manual sans alias) est préservé tel quel : la
+        // revérification ne doit pas défaire une sélection explicite de l'agent.
+        if (data.ref_manual && data.product_id !== undefined && !(aliases && aliases.has(norm(data.ref_excel || data[labelCol])))) {
+          tally.lie++;
+          continue;
+        }
+        // Repart du libellé Excel d'origine s'il a déjà été lié, sinon du libellé courant.
         const probe = { [labelCol]: data.ref_excel || data[labelCol] };
         // Nettoie les anciennes annotations avant de recalculer.
-        for (const k of ['ref_status', 'ref_code', 'ref_ref', 'ref_excel', 'ref_suggestion', 'ref_suggestion_code', 'ref_score', 'ref_todo']) delete data[k];
-        annotateSectionRows(sectionKey, [probe], products);
-        // N'adopte PAS le renommage sur un rapport existant (préserve le libellé affiché) ;
-        // ne reporte que le lien + les métadonnées d'indication.
-        if (probe.product_id !== undefined && data.product_id === undefined) data.product_id = probe.product_id;
-        Object.assign(data, { ref_status: probe.ref_status, ref_code: probe.ref_code, ref_ref: probe.ref_ref, ref_excel: probe.ref_excel, ref_suggestion: probe.ref_suggestion, ref_suggestion_code: probe.ref_suggestion_code, ref_score: probe.ref_score, ref_todo: probe.ref_todo });
+        for (const k of ['ref_status', 'ref_code', 'ref_ref', 'ref_excel', 'ref_suggestion', 'ref_suggestion_code', 'ref_score', 'ref_todo', 'ref_alias', 'ref_manual']) delete data[k];
+        annotateSectionRows(sectionKey, [probe], products, aliases);
+        // N'adopte PAS le renommage sur un rapport existant (préserve le libellé affiché),
+        // SAUF pour un alias mémorisé : c'est un choix explicite → on adopte le nom du référentiel.
+        if (probe.ref_alias) data[labelCol] = probe[labelCol];
+        if (probe.product_id !== undefined) data.product_id = probe.product_id;
+        else if (data.product_id !== undefined) delete data.product_id; // plus de correspondance → délier
+        Object.assign(data, { ref_status: probe.ref_status, ref_code: probe.ref_code, ref_ref: probe.ref_ref, ref_excel: probe.ref_excel, ref_suggestion: probe.ref_suggestion, ref_suggestion_code: probe.ref_suggestion_code, ref_score: probe.ref_score, ref_todo: probe.ref_todo, ref_alias: probe.ref_alias });
         if (probe.ref_status) tally[probe.ref_status]++;
         await tx.run(`UPDATE weekly_report_lines SET data = $3::jsonb WHERE id = $2 AND report_id = $1`, [id, l.id, JSON.stringify(data)]);
       }
@@ -310,12 +321,13 @@ async function seedReferences(id, userId) {
       }
     }
     const products = await loadBuProducts(header.business_unit_id);
+    const aliases = await loadAliases(header.business_unit_id);
     for (const [sectionKey, rows] of Object.entries(seed.sections || {})) {
       const existing = await tx.all(
         `SELECT 1 FROM weekly_report_lines WHERE report_id = $1 AND section_key = $2 AND line_key IS NULL LIMIT 1`,
         [id, sectionKey]);
       if (existing.length) { summary[sectionKey] = 0; continue; } // déjà des lignes → on ne touche pas
-      annotateSectionRows(sectionKey, rows, products);
+      annotateSectionRows(sectionKey, rows, products, aliases);
       let ordre = 0;
       for (const row of rows) {
         await tx.run(
@@ -330,8 +342,64 @@ async function seedReferences(id, userId) {
   return { report: await getReport(id), summary };
 }
 
+// ---- Sélecteur produit + lien manuel d'une ligne de référence ----------------
+// Liste des produits (actifs) du référentiel de la BU du rapport, pour le sélecteur de l'écran
+// de saisie. Gated par l'accès au rapport (côté route), donc indépendant du droit au référentiel.
+async function listBuProducts(reportId) {
+  const header = await getReportHeader(reportId);
+  if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
+  return all(
+    `SELECT id, code, designation, unite, type_article
+       FROM products WHERE business_unit_id = $1 AND actif = true ORDER BY designation`,
+    [header.business_unit_id]);
+}
+
+// Lie manuellement une ligne de référence à un produit du référentiel : remplace le libellé « fichier »
+// par le nom du référentiel. Si remember=true, mémorise l'alias (BU + libellé normalisé → produit)
+// pour que les prochaines saisies de cette BU relient automatiquement ce libellé.
+async function linkRowProduct(reportId, lineId, { productId, remember, userId }) {
+  const header = await getReportHeader(reportId);
+  if (!header) throw Object.assign(new Error('Rapport introuvable.'), { status: 404 });
+  const line = await one(
+    `SELECT id, section_key, data FROM weekly_report_lines WHERE id = $2 AND report_id = $1 AND line_key IS NULL`,
+    [reportId, lineId]);
+  if (!line) throw Object.assign(new Error('Ligne introuvable.'), { status: 404 });
+  const labelCol = LABEL_COL[line.section_key];
+  if (!labelCol) throw Object.assign(new Error('Cette section ne se relie pas au référentiel.'), { status: 400 });
+  const prod = await one(
+    `SELECT id, code, designation FROM products WHERE id = $1 AND business_unit_id = $2 AND actif = true`,
+    [Number(productId), header.business_unit_id]);
+  if (!prod) throw Object.assign(new Error('Produit introuvable dans le référentiel de cette BU.'), { status: 400 });
+
+  const data = { ...(line.data || {}) };
+  const original = data.ref_excel || data[labelCol]; // libellé « fichier » d'origine (clé d'alias)
+  if (!data.ref_excel && original) data.ref_excel = original;
+  data[labelCol] = prod.designation;                 // adopte le nom du référentiel
+  data.product_id = prod.id;
+  data.ref_code = prod.code;
+  data.ref_status = 'lie';
+  data.ref_manual = true;
+  for (const k of ['ref_ref', 'ref_suggestion', 'ref_suggestion_code', 'ref_score', 'ref_todo']) delete data[k];
+
+  if (remember && original) {
+    await run(
+      `INSERT INTO weekly_report_ref_aliases (business_unit_id, label_norm, label_source, product_id, created_by)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (business_unit_id, label_norm)
+       DO UPDATE SET product_id = EXCLUDED.product_id, label_source = EXCLUDED.label_source,
+                     created_by = EXCLUDED.created_by, updated_at = now()`,
+      [header.business_unit_id, norm(original), original, prod.id, userId || null]);
+    data.ref_alias = true;
+  }
+  await run(`UPDATE weekly_report_lines SET data = $3::jsonb, updated_at = now() WHERE id = $2 AND report_id = $1`,
+    [reportId, lineId, JSON.stringify(data)]);
+  await touch(reportId, userId);
+  return getReport(reportId);
+}
+
 module.exports = {
   weekBounds, listReports, getReportHeader, getReport, createReport,
   updateHeader, saveFixedLine, addRow, updateRow, deleteRow,
   submit, reopen, validate, deleteReport, prefill, seedReferences, reconcileReferences,
+  listBuProducts, linkRowProduct,
 };

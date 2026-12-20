@@ -297,6 +297,31 @@ router.post('/:id/seed-references', requireAny, loadReport, canEditReport, async
   }
 });
 
+// Produits du référentiel de la BU du rapport (pour le sélecteur de remplacement de référence).
+router.get('/:id/products', requireAny, loadReport, async (req, res, next) => {
+  try {
+    res.json(await svc.listBuProducts(req.report.id));
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
+// Lie manuellement une ligne de référence à un produit du référentiel (+ mémorisation optionnelle).
+router.post('/:id/rows/:lineId/link-product', requireAny, loadReport, canEditReport, async (req, res, next) => {
+  try {
+    const productId = Number(req.body.product_id);
+    if (!productId) return res.status(400).json({ error: 'product_id requis.' });
+    const report = await svc.linkRowProduct(req.report.id, Number(req.params.lineId), {
+      productId, remember: !!req.body.remember, userId: req.user.id,
+    });
+    res.json(report);
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+
 // (Ré)applique la réconciliation au référentiel produit sur les lignes de référence existantes.
 router.post('/:id/reconcile-references', requireAny, loadReport, canEditReport, async (req, res, next) => {
   try {

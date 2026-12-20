@@ -36,6 +36,14 @@ async function loadBuProducts(buId) {
   return rows.map((p) => ({ ...p, _n: norm(p.designation), _nums: nums(p.designation) }));
 }
 
+// Charge les alias mémorisés d'une BU : Map(label_norm -> product_id). Consultés en priorité
+// par annotateSectionRows (un choix « gardé » gagne sur l'appariement flou).
+async function loadAliases(buId) {
+  const rows = await all(
+    `SELECT label_norm, product_id FROM weekly_report_ref_aliases WHERE business_unit_id = $1`, [buId]);
+  return new Map(rows.map((r) => [r.label_norm, r.product_id]));
+}
+
 // Apparie un libellé à la meilleure fiche produit parmi `candidates` (déjà filtrées/pré-normalisées).
 function matchLabel(label, candidates) {
   const n = norm(label); const en = nums(label);
@@ -54,17 +62,31 @@ function matchLabel(label, candidates) {
 }
 
 // Annote (en place) les lignes de référence d'une section avec le lien au référentiel.
-// `products` = sortie de loadBuProducts(buId). Retourne un récap par statut.
-function annotateSectionRows(sectionKey, rows, products) {
+// `products` = sortie de loadBuProducts(buId) ; `aliases` = Map(label_norm -> product_id) optionnelle
+// (choix mémorisés, prioritaires sur l'appariement flou). Retourne un récap par statut.
+function annotateSectionRows(sectionKey, rows, products, aliases = null) {
   const labelCol = LABEL_COL[sectionKey];
   const tally = { lie: 0, approx: 0, manquant: 0 };
   if (!labelCol || !Array.isArray(rows)) return tally;
   const cands = PF_ONLY.has(sectionKey) ? products.filter((p) => p.type_article === 'produit_fini') : products;
   const pool = cands.length ? cands : products; // repli si la BU n'a aucun produit fini
+  const byId = new Map(products.map((p) => [p.id, p])); // alias résolu sur TOUS les produits de la BU
   for (const row of rows) {
     const label = row[labelCol];
     if (!label) continue;
     row.ref_excel = label;                         // libellé Excel d'origine (traçabilité/affichage)
+    // 1) Alias mémorisé : un choix « gardé » l'emporte sur l'appariement automatique.
+    const aliasPid = aliases ? aliases.get(norm(label)) : undefined;
+    const aliasProd = aliasPid != null ? byId.get(aliasPid) : undefined;
+    if (aliasProd) {
+      row.product_id = aliasProd.id;
+      row.ref_code = aliasProd.code;
+      row.ref_status = 'lie';
+      row.ref_alias = true;                        // lien issu d'un choix mémorisé
+      row[labelCol] = aliasProd.designation;       // adopte le nom du référentiel
+      tally.lie++;
+      continue;
+    }
     const m = matchLabel(label, pool);
     if (m.status === 'lie' || m.status === 'approx') {
       row.product_id = m.product.id;
@@ -83,4 +105,4 @@ function annotateSectionRows(sectionKey, rows, products) {
   return tally;
 }
 
-module.exports = { loadBuProducts, annotateSectionRows, matchLabel, LABEL_COL };
+module.exports = { loadBuProducts, loadAliases, annotateSectionRows, matchLabel, LABEL_COL, norm };
