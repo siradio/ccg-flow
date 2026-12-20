@@ -125,6 +125,8 @@ app.use('/api/dsi/my', require('./modules/dsi/dsi.self.routes'));
 app.use('/api/dsi/settings', require('./modules/dsi/dsi.settings.routes'));
 app.use('/api/dsi/licenses', require('./modules/dsi/dsi.licenses.routes'));
 app.use('/api/direction', require('./modules/direction/direction.routes'));
+// Module « Rapport hebdomadaire BU » — digitalisation du classeur Excel Groupe CCG.
+app.use('/api/weekly-reports', require('./modules/weekly-reports/weekly-reports.routes'));
 // Module QHSE — Lot 0 : référentiels du laboratoire ; Lot 1 : analyses ; Lot 2 : contrôles
 // production + échantillonnage en ligne.
 app.use('/api/qhse/referentials', require('./modules/qhse/qhse.referentials.routes'));

@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n/I18nContext';
 const BU_COLORS = ['#2454e0', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0891b2'];
 // Clés des rubriques/indicateurs (les libellés sont traduits au rendu via t('cockpit.rub.*') /
 // t('cockpit.kpi.*')). L'ordre définit l'ordre d'affichage des onglets.
-const RUBRIQUES = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh', 'qhse'];
+const RUBRIQUES = ['achats', 'stock', 'production', 'ventes', 'rapports_hebdo', 'logistique', 'rh', 'qhse'];
 const PREF_KEY = 'direction_rubriques';
 const HERO_KPIS = ['stock', 'production', 'achats', 'rh'];
 const HERO_KEY = 'direction_hero';
@@ -390,8 +390,55 @@ export default function DirectionDashboard() {
         </ModuleCard>
       );
     })(),
+    rapports_hebdo: (() => {
+      const w = d.rapportsHebdo;
+      const dfr = s => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—');
+      if (!w || !(w.rows || []).length) return (
+        <ModuleCard key="rapports_hebdo" title={t('cockpit.rub.rapports_hebdo')} to="/rapports-hebdo" accent="#4338ca">
+          <p style={{ color: 'var(--color-text-muted)', fontSize: 13 }}>{t('cockpit.rhebdo.empty')}</p>
+        </ModuleCard>
+      );
+      const tt = w.totals || {};
+      const pc = (p) => (p == null ? undefined : p >= 100 ? '#15803d' : p >= 80 ? '#b45309' : '#b91c1c');
+      return (
+        <ModuleCard key="rapports_hebdo" title={t('cockpit.rub.rapports_hebdo')} to="/rapports-hebdo" accent="#4338ca">
+          <div style={{ fontSize: 12.5, color: 'var(--color-text-muted)', marginBottom: 10 }}>{t('cockpit.rhebdo.week')} {dfr(w.semaine_du)} → {dfr(w.semaine_au)}</div>
+          <StatRow items={[
+            { label: t('cockpit.rhebdo.ca'), value: money(tt.ca || 0), color: '#4338ca' },
+            { label: t('cockpit.rhebdo.obj'), value: money(tt.objectif_ca || 0) },
+            { label: t('cockpit.rhebdo.pct'), value: tt.pct_ca == null ? '—' : `${tt.pct_ca}%`, color: pc(tt.pct_ca) },
+            { label: t('cockpit.rhebdo.treso'), value: money(tt.tresorerie || 0), color: '#0891b2' },
+            { label: t('cockpit.rhebdo.alertes'), value: nf(tt.alertes || 0), color: (tt.alertes || 0) > 0 ? '#b91c1c' : '#15803d' },
+          ]} />
+          <div style={{ marginTop: 12, overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--color-text-muted)', fontSize: 11 }}>
+                  <th style={{ padding: '4px 6px' }}>BU</th>
+                  <th style={{ padding: '4px 6px', textAlign: 'right' }}>{t('cockpit.rhebdo.ca')}</th>
+                  <th style={{ padding: '4px 6px', textAlign: 'right' }}>%</th>
+                  <th style={{ padding: '4px 6px', textAlign: 'right' }}>{t('cockpit.rhebdo.treso')}</th>
+                  <th style={{ padding: '4px 6px', textAlign: 'right' }}>{t('cockpit.rhebdo.alertes')}</th>
+                </tr>
+              </thead>
+              <tbody style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {w.rows.map(r => (
+                  <tr key={r.report_id} style={{ borderTop: '1px solid rgba(128,128,128,0.15)' }}>
+                    <td style={{ padding: '5px 6px' }}>{r.bu_nom}</td>
+                    <td style={{ padding: '5px 6px', textAlign: 'right' }}>{money(r.ca || 0)}</td>
+                    <td style={{ padding: '5px 6px', textAlign: 'right', color: pc(r.pct_ca), fontWeight: 600 }}>{r.pct_ca == null ? '—' : `${r.pct_ca}%`}</td>
+                    <td style={{ padding: '5px 6px', textAlign: 'right' }}>{money(r.tresorerie || 0)}</td>
+                    <td style={{ padding: '5px 6px', textAlign: 'right', color: (r.alertes || 0) > 0 ? '#b91c1c' : 'inherit' }}>{r.alertes || 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </ModuleCard>
+      );
+    })(),
   };
-  const ORDER = ['achats', 'stock', 'production', 'ventes', 'logistique', 'rh', 'qhse'];
+  const ORDER = ['achats', 'stock', 'production', 'ventes', 'rapports_hebdo', 'logistique', 'rh', 'qhse'];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

@@ -32,8 +32,23 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  // Changement de mot de passe par l'utilisateur lui-même (écran imposé à la connexion ou volontaire).
+  // Met à jour l'utilisateur courant (le drapeau must_change_password retombe à faux).
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await client.post('/auth/change-password', { currentPassword, newPassword });
+    setUser(res.data.user);
+    return res.data.user;
+  }, []);
+
+  // Recharge l'utilisateur courant depuis le serveur (après un changement de droits/état côté admin).
+  const refreshUser = useCallback(async () => {
+    const res = await client.get('/auth/me');
+    setUser(res.data);
+    return res.data;
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, changePassword, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

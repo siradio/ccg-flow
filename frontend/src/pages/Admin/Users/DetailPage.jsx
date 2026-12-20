@@ -25,7 +25,7 @@ export default function DetailPage() {
   const [editOpen, setEditOpen] = useState(searchParams.get('edit') === '1');
   const [editForm, setEditForm] = useState(null);
   const [pwOpen, setPwOpen] = useState(false);
-  const [pw, setPw] = useState({ password: '', notify: true });
+  const [pw, setPw] = useState({ password: '', notify: true, forceChange: false });
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState('');
   const [otherUsers, setOtherUsers] = useState([]); // pour "copier les accès de…"
@@ -131,7 +131,7 @@ export default function DetailPage() {
   async function applyPassword() {
     setError(''); setNotice(null); setSendingId(u.id);
     try {
-      const { data } = await client.post(`/users/${u.id}/set-password`, { password: pw.password, notify: pw.notify });
+      const { data } = await client.post(`/users/${u.id}/set-password`, { password: pw.password, notify: pw.notify, forceChange: pw.forceChange });
       const gen = data.generatedPassword;
       if (pw.notify && data.notification?.sent) {
         setNotice({ type: 'success', text: t('adm.users.msg.pwUpdatedSent', { email: u.email }) });
@@ -142,7 +142,21 @@ export default function DetailPage() {
         setNotice({ type: 'success', text: t('adm.users.msg.pwUpdated', { email: u.email }) + (gen ? t('adm.users.msg.pwGenComm', { pw: gen }) : '') });
       }
       setPwOpen(false);
-      setPw({ password: '', notify: true });
+      setPw({ password: '', notify: true, forceChange: false });
+      load();
+    } catch (err) { setError(err.response?.data?.error || t('adm.users.err.pwUpdate')); }
+    finally { setSendingId(null); }
+  }
+
+  // Imposer / lever l'obligation de changer de mot de passe à la prochaine connexion (indépendamment
+  // d'une remise de mot de passe).
+  async function toggleForcePassword() {
+    setError(''); setNotice(null); setSendingId(u.id);
+    try {
+      const value = !u.must_change_password;
+      await client.post(`/users/${u.id}/force-password-change`, { value });
+      setNotice({ type: 'success', text: value ? t('adm.users.pwForce.msgOne', { name: `${u.prenom} ${u.nom}` }) : t('adm.users.pwForce.msgOneCleared', { name: `${u.prenom} ${u.nom}` }) });
+      load();
     } catch (err) { setError(err.response?.data?.error || t('adm.users.err.pwUpdate')); }
     finally { setSendingId(null); }
   }
@@ -298,6 +312,10 @@ export default function DetailPage() {
                 <input type="checkbox" checked={pw.notify} onChange={e => setPw({ ...pw, notify: e.target.checked })} />
                 {t('adm.users.sendByEmail')}
               </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={pw.forceChange} onChange={e => setPw({ ...pw, forceChange: e.target.checked })} />
+                {t('adm.users.pwForce.setOption')}
+              </label>
               <button onClick={applyPassword} disabled={sendingId === u.id} className="btn btn-primary btn-sm">
                 {sendingId === u.id ? t('adm.users.applying') : t('adm.users.apply')}
               </button>
@@ -305,6 +323,19 @@ export default function DetailPage() {
             <p style={{ marginTop: 8, marginBottom: 0, fontSize: 12, color: 'var(--color-text-muted)' }}>
               {t('adm.users.pwHelp', { name: `${u.prenom} ${u.nom}` })}
             </p>
+          </div>
+        )}
+
+        {u.access_status !== 'pending' && (
+          <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13 }}>🔐 {t('adm.users.pwForce.statusLabel')}
+              {' '}
+              <strong>{u.must_change_password ? t('adm.users.pwForce.statusOn') : t('adm.users.pwForce.statusOff')}</strong>
+            </span>
+            <button onClick={toggleForcePassword} disabled={sendingId === u.id}
+              className={u.must_change_password ? 'btn btn-secondary btn-sm' : 'btn btn-danger-ghost btn-sm'}>
+              {u.must_change_password ? t('adm.users.pwForce.rowClear') : t('adm.users.pwForce.row')}
+            </button>
           </div>
         )}
       </div>
