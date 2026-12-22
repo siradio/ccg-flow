@@ -62,6 +62,21 @@ function sectionTitle(doc, t) {
   doc.fillColor('black').moveDown(0.3);
 }
 
+// Sous-titre d'un groupe de contrôle (plus léger qu'une section).
+function subHeader(doc, t) {
+  doc.moveDown(0.4).fontSize(10.5).font('Helvetica-Bold').fillColor(BRAND_NAVY).text(t, 50);
+  doc.fillColor('black').moveDown(0.2);
+}
+
+// Regroupement des résultats par type de contrôle, dans l'ordre du certificat des produits finis.
+// « Test Labo (TL) » n'est pas encore une nature du modèle : tout paramètre d'une nature inconnue
+// est repris sous « Autres contrôles » pour ne rien perdre.
+const NATURE_GROUPS = [
+  { key: 'organoleptique', label: 'Contrôle Organoleptique (CO)' },
+  { key: 'physico_chimique', label: 'Contrôle Physico-Chimique (C P-C)' },
+  { key: 'microbiologique', label: 'Contrôle Microbiologique (CM)' },
+];
+
 async function generateFicheQualificationPdf({ dossier, resultats }) {
   return renderPdf((doc) => {
     renderLetterhead(doc, 'Fiche de qualification fournisseur / référence', null);
@@ -104,12 +119,27 @@ async function generateFicheQualificationPdf({ dossier, resultats }) {
       { label: 'Résultat', key: 'r', width: 95 },
       { label: 'Conformité', key: 'cf', width: 105 },
     ];
-    const rows = (resultats || []).map((r) => ({
+    const toRow = (r) => ({
       p: r.parametre || '—', u: r.unite || '', c: critereLabel(r),
       r: r.resultat_valeur != null ? String(r.resultat_valeur) : (r.resultat_texte || '—'),
       cf: CONF_LBL[r.conformite] || '—',
-    }));
-    simpleTable(doc, cols, rows);
+    });
+    // Un tableau par type de contrôle (CO / C P-C / CM), + « Autres contrôles » pour les natures hors liste.
+    const allRes = resultats || [];
+    const known = new Set(NATURE_GROUPS.map((g) => g.key));
+    const groups = NATURE_GROUPS
+      .map((g) => ({ label: g.label, items: allRes.filter((r) => r.nature === g.key) }))
+      .filter((g) => g.items.length);
+    const autres = allRes.filter((r) => !known.has(r.nature));
+    if (autres.length) groups.push({ label: 'Autres contrôles', items: autres });
+    if (!groups.length) {
+      simpleTable(doc, cols, []);
+    } else {
+      for (const g of groups) {
+        subHeader(doc, g.label);
+        simpleTable(doc, cols, g.items.map(toRow));
+      }
+    }
 
     sectionTitle(doc, 'Conclusion & décision');
     kv(doc, [
