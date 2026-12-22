@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import QhseDeleteButton from './QhseDeleteButton';
 import client from '../../api/client';
+import SearchableSelect from '../../components/SearchableSelect.jsx';
 import QhseSubnav from './QhseSubnav';
 import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
@@ -21,6 +22,9 @@ export default function QhseNCDetail() {
   const canClose = hasSubModuleLevel(user, 'qhse.nc', 'edition');
   const [n, setN] = useState(null);
   const [severities, setSeverities] = useState([]);
+  const [bus, setBus] = useState([]);
+  const [entities, setEntities] = useState([]);
+  const [products, setProducts] = useState([]);
   const [hdr, setHdr] = useState({});
   const [causes, setCauses] = useState([]);
   const [actions, setActions] = useState([]);
@@ -34,6 +38,13 @@ export default function QhseNCDetail() {
       severity_id: d.severity_id || '', numero_lot: d.numero_lot || '', description: d.description || '',
       risque: d.risque || '', action_immediate: d.action_immediate || '', efficacite: d.efficacite || '',
       conclusion: d.conclusion || '', statut: d.statut || 'ouverte',
+      // Références (transmises au PUT pour ne pas les écraser à null lors de l'enregistrement).
+      business_unit_id: d.business_unit_id || '', entity_id: d.entity_id || '', product_id: d.product_id || '',
+      // Localisation & classification.
+      departement: d.departement || '', zone: d.zone || '', ligne: d.ligne || '',
+      famille_produit: d.famille_produit || '', processus: d.processus || '', type_nc: d.type_nc || '',
+      criticite: d.criticite || '', cout: d.cout ?? '', client_concerne: d.client_concerne || '',
+      fournisseur_concerne: d.fournisseur_concerne || '', commentaires: d.commentaires || '',
     });
     setCauses((d.causes || []).map(c => ({ ...c })));
     setActions((d.actions || []).map(a => ({ ...a, echeance: dstr(a.echeance), date_realisation: dstr(a.date_realisation) })));
@@ -41,6 +52,9 @@ export default function QhseNCDetail() {
   useEffect(() => {
     client.get(`/qhse/nonconformities/${id}`).then(r => apply(r.data)).catch(() => {});
     client.get('/qhse/referentials/nc-severities').then(r => setSeverities(r.data)).catch(() => {});
+    client.get('/business-units').then(r => setBus(r.data)).catch(() => {});
+    client.get('/entities').then(r => setEntities(r.data || [])).catch(() => {});
+    client.get('/products').then(r => setProducts(r.data)).catch(() => {});
   }, [id]);
 
   const locked = n?.statut === 'cloturee';
@@ -86,11 +100,46 @@ export default function QhseNCDetail() {
               {WF.map(s => <option key={s} value={s}>{t('qhse.ncstatut.' + s)}</option>)}
             </select></label>
         </div>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.bu')}
+            <select value={hdr.business_unit_id} disabled={locked} onChange={e => setH('business_unit_id', e.target.value)}>
+              <option value="">—</option>{bus.map(x => <option key={x.id} value={x.id}>{x.nom}</option>)}
+            </select></label>
+          <label className="field" style={{ flex: '1 1 140px' }}>{t('qhse.nc.entite')}
+            <select value={hdr.entity_id} disabled={locked} onChange={e => setH('entity_id', e.target.value)}>
+              <option value="">—</option>{entities.map(x => <option key={x.id} value={x.id}>{x.code}</option>)}
+            </select></label>
+          <label className="field" style={{ flex: '1 1 220px' }}>{t('qhse.nc.produit')}
+            <SearchableSelect value={hdr.product_id} onChange={v => setH('product_id', v ?? '')} options={products}
+              getLabel={p => p.designation} getSearch={p => `${p.designation} ${p.code || ''}`} placeholder={t('qhse.nc.produit')} disabled={locked} />
+          </label>
+        </div>
         <label className="field">{t('qhse.nc.description')}<textarea rows={2} value={hdr.description} disabled={locked} onChange={e => setH('description', e.target.value)} /></label>
+
+        {/* Localisation & classification */}
+        <h4 style={{ margin: '6px 0 2px' }}>{t('qhse.nc.secInfos')}</h4>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.nc.departement')}<input value={hdr.departement} disabled={locked} onChange={e => setH('departement', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.nc.zone')}<input value={hdr.zone} disabled={locked} onChange={e => setH('zone', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 110px' }}>{t('qhse.nc.ligne')}<input value={hdr.ligne} disabled={locked} onChange={e => setH('ligne', e.target.value)} /></label>
+        </div>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.familleProduit')}<input value={hdr.famille_produit} disabled={locked} onChange={e => setH('famille_produit', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.processus')}<input value={hdr.processus} disabled={locked} onChange={e => setH('processus', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.typeNc')}<input value={hdr.type_nc} disabled={locked} onChange={e => setH('type_nc', e.target.value)} /></label>
+        </div>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.nc.criticite')}<input value={hdr.criticite} disabled={locked} onChange={e => setH('criticite', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.nc.cout')}<input type="number" step="0.01" min="0" value={hdr.cout} disabled={locked} onChange={e => setH('cout', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.client')}<input value={hdr.client_concerne} disabled={locked} onChange={e => setH('client_concerne', e.target.value)} /></label>
+          <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.fournisseur')}<input value={hdr.fournisseur_concerne} disabled={locked} onChange={e => setH('fournisseur_concerne', e.target.value)} /></label>
+        </div>
+
         <label className="field">{t('qhse.nc.risque')}<textarea rows={2} value={hdr.risque} disabled={locked} onChange={e => setH('risque', e.target.value)} /></label>
         <label className="field">{t('qhse.nc.actionImmediate')}<textarea rows={2} value={hdr.action_immediate} disabled={locked} onChange={e => setH('action_immediate', e.target.value)} /></label>
         <label className="field">{t('qhse.nc.efficacite')}<textarea rows={2} value={hdr.efficacite} disabled={locked} onChange={e => setH('efficacite', e.target.value)} /></label>
         <label className="field">{t('qhse.nc.conclusion')}<textarea rows={2} value={hdr.conclusion} disabled={locked} onChange={e => setH('conclusion', e.target.value)} /></label>
+        <label className="field">{t('qhse.nc.commentaires')}<textarea rows={2} value={hdr.commentaires} disabled={locked} onChange={e => setH('commentaires', e.target.value)} /></label>
         {!locked && <div><button className="btn btn-primary" onClick={saveHeader}>{t('qhse.ana.save')}</button></div>}
       </div>
 
