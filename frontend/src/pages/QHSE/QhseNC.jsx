@@ -7,7 +7,11 @@ import QhseSubnav from './QhseSubnav';
 import { useI18n } from '../../i18n/I18nContext';
 
 const PAGE_SIZE = 20;
-const EMPTY = { date_detection: '', detecteur: '', source: '', severity_id: '', business_unit_id: '', entity_id: '', product_id: '', numero_lot: '', description: '' };
+const EMPTY = {
+  date_detection: '', detecteur: '', source: '', severity_id: '', business_unit_id: '', entity_id: '', product_id: '', numero_lot: '', description: '',
+  departement: '', zone: '', ligne: '', famille_produit: '', processus: '', type_nc: '', criticite: '', cout: '',
+  client_concerne: '', fournisseur_concerne: '', commentaires: '',
+};
 
 // Pastille « Auto » : entrée générée par l'automatisme (analyse validée), par opposition à la saisie manuelle.
 function AutoPill({ t }) {
@@ -83,8 +87,37 @@ export default function QhseNC() {
               <SearchableSelect value={f.product_id} onChange={v => set('product_id', v ?? '')} options={products}
                 getLabel={p => p.designation} getSearch={p => `${p.designation} ${p.code || ''}`} placeholder={t('qhse.ana.product')} />
             </label>
+            {/* Localisation & classification */}
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.nc.departement')}
+                <input value={f.departement} onChange={e => set('departement', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 150px' }}>{t('qhse.nc.zone')}
+                <input value={f.zone} onChange={e => set('zone', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 110px' }}>{t('qhse.nc.ligne')}
+                <input value={f.ligne} onChange={e => set('ligne', e.target.value)} /></label>
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.familleProduit')}
+                <input value={f.famille_produit} onChange={e => set('famille_produit', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.processus')}
+                <input value={f.processus} onChange={e => set('processus', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.typeNc')}
+                <input value={f.type_nc} onChange={e => set('type_nc', e.target.value)} /></label>
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.nc.criticite')}
+                <input value={f.criticite} onChange={e => set('criticite', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 130px' }}>{t('qhse.nc.cout')}
+                <input type="number" step="0.01" min="0" value={f.cout} onChange={e => set('cout', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.client')}
+                <input value={f.client_concerne} onChange={e => set('client_concerne', e.target.value)} /></label>
+              <label className="field" style={{ flex: '1 1 160px' }}>{t('qhse.nc.fournisseur')}
+                <input value={f.fournisseur_concerne} onChange={e => set('fournisseur_concerne', e.target.value)} /></label>
+            </div>
             <label className="field">{t('qhse.nc.description')} *
               <textarea rows={2} value={f.description} onChange={e => set('description', e.target.value)} /></label>
+            <label className="field">{t('qhse.nc.commentaires')}
+              <textarea rows={2} value={f.commentaires} onChange={e => set('commentaires', e.target.value)} /></label>
             <div><button type="submit" className="btn btn-primary" disabled={!f.description}>{t('qhse.nc.create')}</button></div>
           </form>
         </div>

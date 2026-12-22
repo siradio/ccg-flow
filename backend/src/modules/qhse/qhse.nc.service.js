@@ -19,16 +19,25 @@ async function listNC() {
   );
 }
 
+// Coerce un montant éventuellement vide ('' / null / undefined) en NULL, sinon en nombre.
+const money = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+
 async function createNC(user, b) {
   const n = await one(
     `INSERT INTO qhse_nonconformities
        (date_detection, detecteur, source, severity_id, business_unit_id, entity_id, product_id, format_id,
-        numero_lot, sample_id, analysis_id, stock_lot_id, description, origine, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+        numero_lot, sample_id, analysis_id, stock_lot_id, description, origine, created_by,
+        departement, zone, ligne, famille_produit, processus, type_nc, criticite, cout,
+        client_concerne, fournisseur_concerne, commentaires)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+             $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
     [b.date_detection || null, b.detecteur || null, b.source || null, b.severity_id || null,
       b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
       b.sample_id || null, b.analysis_id || null, b.stock_lot_id || null, b.description || null,
-      b.origine === 'auto' ? 'auto' : 'manuel', user.id]
+      b.origine === 'auto' ? 'auto' : 'manuel', user.id,
+      b.departement || null, b.zone || null, b.ligne || null, b.famille_produit || null, b.processus || null,
+      b.type_nc || null, b.criticite || null, money(b.cout),
+      b.client_concerne || null, b.fournisseur_concerne || null, b.commentaires || null]
   );
   const numero = 'NC-' + String(n.id).padStart(5, '0');
   await run('UPDATE qhse_nonconformities SET numero = $1 WHERE id = $2', [numero, n.id]);
@@ -65,12 +74,17 @@ async function updateNC(user, id, b) {
     `UPDATE qhse_nonconformities SET
        date_detection = $1, detecteur = $2, source = $3, severity_id = $4, business_unit_id = $5, entity_id = $6,
        product_id = $7, format_id = $8, numero_lot = $9, description = $10, risque = $11,
-       action_immediate = $12, efficacite = $13, conclusion = $14, statut = $15
-     WHERE id = $16`,
+       action_immediate = $12, efficacite = $13, conclusion = $14, statut = $15,
+       departement = $16, zone = $17, ligne = $18, famille_produit = $19, processus = $20, type_nc = $21,
+       criticite = $22, cout = $23, client_concerne = $24, fournisseur_concerne = $25, commentaires = $26
+     WHERE id = $27`,
     [b.date_detection || null, b.detecteur || null, b.source || null, b.severity_id || null,
       b.business_unit_id || null, b.entity_id || null, b.product_id || null, b.format_id || null, b.numero_lot || null,
       b.description || null, b.risque || null, b.action_immediate || null, b.efficacite || null,
-      b.conclusion || null, statut, id]
+      b.conclusion || null, statut,
+      b.departement || null, b.zone || null, b.ligne || null, b.famille_produit || null, b.processus || null,
+      b.type_nc || null, b.criticite || null, money(b.cout),
+      b.client_concerne || null, b.fournisseur_concerne || null, b.commentaires || null, id]
   );
   return getNCDetail(id);
 }
