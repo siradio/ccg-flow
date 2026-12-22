@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import client from '../../../api/client';
 import { useConfirm } from '../../../components/ConfirmProvider.jsx';
+import { useAuth, isSuperAdmin } from '../../../auth/AuthContext';
 import { useI18n } from '../../../i18n/I18nContext';
 import { useSort, SortTh } from '../../../components/useSort.jsx';
 import { ROLE_CODES, userStatus, STATUS_META, StatusBadge } from './shared.jsx';
@@ -11,6 +12,9 @@ const PAGE_SIZE = 20;
 export default function ListPage() {
   const confirm = useConfirm();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const { user: currentUser, impersonate } = useAuth();
+  const superAdmin = isSuperAdmin(currentUser);
   const { sort, by, apply } = useSort();
   const [users, setUsers] = useState([]);
   const [moduleCatalog, setModuleCatalog] = useState([]);
@@ -214,6 +218,17 @@ export default function ListPage() {
     finally { setBulkBusy(false); }
   }
 
+  // « Se connecter en tant que » (super_admin) depuis la liste — même flux que la fiche détail.
+  async function loginAs(u) {
+    const ok = await confirm(t('imp.confirm', { name: `${u.prenom} ${u.nom}` }), { confirmLabel: t('imp.confirmBtn') });
+    if (!ok) return;
+    setError(''); setNotice(null);
+    try {
+      await impersonate(u.id);
+      navigate('/');
+    } catch (err) { setError(err.response?.data?.error || t('imp.err')); }
+  }
+
   function roleSummary(u) {
     if (u.roles.length === 0) return <span className="empty-row">—</span>;
     return [...new Set(u.roles.map(r => r.role_code))].map(rc => t('adm.role.' + rc)).join(', ');
@@ -384,7 +399,7 @@ export default function ListPage() {
                   sendingId={sendingId} rejectPanel={rejectPanel} setRejectPanel={setRejectPanel}
                   toggleReject={toggleReject} approveAccess={approveAccess} rejectAccess={rejectAccess}
                   toggleActive={toggleActive} selected={selected.has(u.id)} toggleSelect={toggleSelect}
-                  forceOne={forceOne} />
+                  forceOne={forceOne} superAdmin={superAdmin} currentUserId={currentUser?.id} loginAs={loginAs} />
               ))}
               {filteredUsers.length === 0 && (
                 <tr><td className="empty-row" colSpan={7}>{t('adm.users.noneMatch')}</td></tr>
@@ -410,10 +425,12 @@ export default function ListPage() {
   );
 }
 
-function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRejectPanel, toggleReject, approveAccess, rejectAccess, toggleActive, selected, toggleSelect, forceOne }) {
+function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRejectPanel, toggleReject, approveAccess, rejectAccess, toggleActive, selected, toggleSelect, forceOne, superAdmin, currentUserId, loginAs }) {
   const { t } = useI18n();
   const isPending = u.access_status === 'pending';
   const selectable = u.access_status !== 'pending' && u.access_status !== 'rejected';
+  const targetIsSuper = (u.roles || []).some(r => r.role_code === 'super_admin');
+  const canImpersonate = superAdmin && u.actif && u.access_status === 'active' && u.id !== currentUserId && !targetIsSuper;
   return (
     <>
       <tr>
@@ -452,6 +469,11 @@ function UserRow({ u, roleSummary, moduleSummary, sendingId, rejectPanel, setRej
             ) : (
               <>
                 <Link to={`/admin/users/${u.id}?edit=1`} className="btn btn-secondary btn-sm">{t('common.edit')}</Link>
+                {canImpersonate && (
+                  <button onClick={() => loginAs(u)} className="btn btn-secondary btn-sm" title={t('imp.loginAsTitle')}>
+                    🔁 {t('imp.loginAs')}
+                  </button>
+                )}
                 <button onClick={() => forceOne(u, !u.must_change_password)} className="btn btn-secondary btn-sm"
                   title={t('adm.users.pwForce.rowTitle')}>
                   🔐 {u.must_change_password ? t('adm.users.pwForce.rowClear') : t('adm.users.pwForce.row')}
