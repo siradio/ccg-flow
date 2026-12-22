@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import client from '../../../api/client';
 import { useConfirm } from '../../../components/ConfirmProvider.jsx';
+import { useAuth, isSuperAdmin } from '../../../auth/AuthContext';
 import { useI18n } from '../../../i18n/I18nContext';
 import { ROLE_CODES, GLOBAL_ROLES, NIVEAUX, userStatus, StatusBadge } from './shared.jsx';
 
@@ -9,6 +10,8 @@ export default function DetailPage() {
   const confirm = useConfirm();
   const { t } = useI18n();
   const { id } = useParams();
+  const navigate = useNavigate();
+  const { user: currentUser, impersonate } = useAuth();
   const [searchParams] = useSearchParams();
 
   const [u, setU] = useState(null);
@@ -184,6 +187,22 @@ export default function DetailPage() {
     finally { setSendingId(null); }
   }
 
+  // « Se connecter en tant que » (super_admin) : ouvre une session d'impersonation sur ce compte et
+  // redirige vers l'accueil. Le bandeau permanent permettra de revenir à son propre compte.
+  const targetIsSuper = (u.roles || []).some(r => r.role_code === 'super_admin');
+  const canImpersonate = isSuperAdmin(currentUser) && u.actif && u.access_status === 'active'
+    && u.id !== currentUser?.id && !targetIsSuper;
+
+  async function loginAs() {
+    const ok = await confirm(t('imp.confirm', { name: `${u.prenom} ${u.nom}` }), { confirmLabel: t('imp.confirmBtn') });
+    if (!ok) return;
+    setError('');
+    try {
+      await impersonate(u.id);
+      navigate('/');
+    } catch (err) { setError(err.response?.data?.error || t('imp.err')); }
+  }
+
   async function copyAccessFrom() {
     if (!quick.copyFrom) return;
     setError(''); setNotice(null);
@@ -269,6 +288,11 @@ export default function DetailPage() {
                 <button onClick={toggleActive} className={u.actif ? 'btn btn-danger-ghost btn-sm' : 'btn btn-secondary btn-sm'}>
                   {u.actif ? t('adm.users.deleteDeactivate') : t('adm.users.reactivate')}
                 </button>
+                {canImpersonate && (
+                  <button onClick={loginAs} className="btn btn-secondary btn-sm" title={t('imp.loginAsTitle')}>
+                    🔁 {t('imp.loginAs')}
+                  </button>
+                )}
               </>
             )}
             <button onClick={() => setEditOpen(o => !o)} className="btn btn-secondary btn-sm">
