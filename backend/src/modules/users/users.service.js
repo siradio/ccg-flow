@@ -138,6 +138,15 @@ async function setSessionId(userId, sessionId) {
   await run('UPDATE users SET session_id = $1 WHERE id = $2', [sessionId, userId]);
 }
 
+// Journalise une session « Se connecter en tant que » (impersonation par un super_admin).
+// Best-effort : une panne du journal ne doit jamais empêcher le démarrage de l'impersonation.
+async function recordImpersonation(adminUserId, targetUserId, ip, userAgent) {
+  await run(
+    'INSERT INTO impersonation_events (admin_user_id, target_user_id, ip, user_agent) VALUES ($1,$2,$3,$4)',
+    [adminUserId, targetUserId, ip || null, (userAgent || '').slice(0, 500) || null]
+  );
+}
+
 async function findByEmail(email) {
   // Comparaison insensible à la casse et aux espaces : le login réussit quelle que soit la casse
   // saisie, y compris pour les comptes déjà stockés avec une casse hétérogène.
@@ -314,6 +323,6 @@ module.exports = {
   loadUserWithRoles, findByEmail, findById, createUser, createPendingUser, setAccessStatus, updateUser,
   addRole, addRoleAllEntities, removeRole, getRoleById, listUsers,
   setSubModuleAccess, revokeSubModuleAccess, grantBusinessUnit, grantAllBusinessUnits, revokeBusinessUnit,
-  getUserAccessBundle, applyAccessBundle, recordLogin, setSessionId,
+  getUserAccessBundle, applyAccessBundle, recordLogin, setSessionId, recordImpersonation,
   setMustChangePassword, eligibleUserIds, changeOwnPassword,
 };

@@ -51,7 +51,57 @@ router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const full = await usersService.loadUserWithRoles(req.user.id);
     if (!full) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    // En session d'impersonation, on signale le contexte au client (bandeau « Revenir à mon compte »)
+    // et on neutralise l'obligation de changer de mot de passe (elle concerne le vrai titulaire, pas
+    // l'administrateur qui l'observe).
+    if (req.impersonator) {
+      full.impersonated = true;
+      full.impersonator = req.impersonator;
+      full.must_change_password = false;
+    }
     res.json(full);
+  } catch (e) { next(e); }
+});
+
+// « Se connecter en tant que » (impersonation) : un super_admin, déjà authentifié avec son propre
+// compte, obtient un jeton qui l'identifie comme un autre utilisateur (accès complet) sans connaître
+// ni contourner son mot de passe, et sans toucher à la session réelle de la cible. Le jeton est
+// adossé à la session de l'admin (imp.sid = session_id de l'admin) : il expire dès que l'admin se
+// reconnecte ailleurs. Interdit sur un autre super_admin. Journalisé.
+router.post('/impersonate/:userId', requireAuth, async (req, res, next) => {
+  try {
+    if (req.impersonator) {
+      return res.status(409).json({ error: 'Vous êtes déjà en session « en tant que ». Revenez à votre compte avant d\'en démarrer une autre.' });
+    }
+    const isSuper = req.user.roles.some(r => r.role_code === 'super_admin');
+    if (!isSuper) return res.status(403).json({ error: 'Action réservée aux super administrateurs.' });
+
+    const targetId = Number(req.params.userId);
+    if (!Number.isFinite(targetId)) return res.status(400).json({ error: 'Utilisateur invalide.' });
+    if (targetId === req.user.id) return res.status(400).json({ error: 'Vous êtes déjà connecté avec ce compte.' });
+
+    const target = await usersService.loadUserWithRoles(targetId);
+    if (!target) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    if (!target.actif) return res.status(400).json({ error: 'Ce compte est désactivé.' });
+    if (target.access_status && target.access_status !== 'active') {
+      return res.status(400).json({ error: "Ce compte n'est pas encore actif (demande d'accès en attente ou refusée)." });
+    }
+    if (target.roles.some(r => r.role_code === 'super_admin')) {
+      return res.status(403).json({ error: 'Impossible de se connecter en tant qu\'un autre super administrateur.' });
+    }
+
+    // On adosse l'impersonation à la session courante de l'admin.
+    const admin = await usersService.loadUserWithRoles(req.user.id);
+    const adminSid = admin ? admin.session_id : null;
+
+    const token = jwt.sign({ id: target.id, imp: { by: req.user.id, sid: adminSid } }, env.jwtSecret, { expiresIn: '8h' });
+    usersService.recordImpersonation(req.user.id, target.id, req.ip, req.headers['user-agent']).catch(() => {});
+
+    const full = await usersService.loadUserWithRoles(target.id);
+    full.impersonated = true;
+    full.impersonator = { id: req.user.id, nom: req.user.nom, prenom: req.user.prenom, email: req.user.email };
+    full.must_change_password = false;
+    res.json({ token, user: full });
   } catch (e) { next(e); }
 });
 

@@ -20,6 +20,8 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     const res = await client.post('/auth/login', { email, password });
     localStorage.setItem('erp_token', res.data.token);
+    // Une connexion normale solde toute session « en tant que » restée en attente.
+    localStorage.removeItem('erp_token_origin');
     // Signale une connexion fraîche : l'assistant se présente alors d'un bulle d'accueil (une seule
     // fois par connexion). Consommé puis effacé par AssistantWidget.
     try { sessionStorage.setItem('ccg-flow-assistant-greet', '1'); } catch { /* stockage indispo */ }
@@ -29,7 +31,32 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem('erp_token');
+    localStorage.removeItem('erp_token_origin');
     setUser(null);
+  }, []);
+
+  // « Se connecter en tant que » (super_admin) : récupère un jeton d'impersonation, met de côté le
+  // jeton de l'administrateur (pour y revenir) et bascule la session courante sur la cible.
+  const impersonate = useCallback(async (userId) => {
+    const res = await client.post(`/auth/impersonate/${userId}`);
+    const adminToken = localStorage.getItem('erp_token');
+    if (adminToken) localStorage.setItem('erp_token_origin', adminToken);
+    localStorage.setItem('erp_token', res.data.token);
+    setUser(res.data.user);
+    return res.data.user;
+  }, []);
+
+  // Revenir à son propre compte : restaure le jeton de l'administrateur mis de côté et recharge le
+  // profil réel. Sans jeton d'origine (ex. onglet rouvert), on retombe simplement sur /auth/me.
+  const stopImpersonation = useCallback(async () => {
+    const origin = localStorage.getItem('erp_token_origin');
+    if (origin) {
+      localStorage.setItem('erp_token', origin);
+      localStorage.removeItem('erp_token_origin');
+    }
+    const res = await client.get('/auth/me');
+    setUser(res.data);
+    return res.data;
   }, []);
 
   // Changement de mot de passe par l'utilisateur lui-même (écran imposé à la connexion ou volontaire).
@@ -48,7 +75,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, changePassword, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, changePassword, refreshUser, impersonate, stopImpersonation, impersonating: !!user?.impersonated }}>
       {children}
     </AuthContext.Provider>
   );

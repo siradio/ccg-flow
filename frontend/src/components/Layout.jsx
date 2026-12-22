@@ -8,6 +8,7 @@ import InstallPWA from './InstallPWA';
 import LanguageSwitcher from './LanguageSwitcher';
 import IdleTimeout from './IdleTimeout';
 import AssistantWidget from './AssistantWidget';
+import ImpersonationBanner from './ImpersonationBanner';
 import { useI18n } from '../i18n/I18nContext';
 import { hasRhSelfService } from './RequireRh';
 import { firstCommerceTarget } from '../pages/Commerce/CommerceSubnav';
@@ -164,6 +165,7 @@ export default function Layout() {
       </aside>
 
       <div className="app-main">
+        <ImpersonationBanner />
         <header className="topbar">
           <button type="button" className="nav-toggle" onClick={() => setNavOpen(true)} aria-label={t('common.openMenu')}>
             <IconMenu />
