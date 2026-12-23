@@ -3,6 +3,7 @@ const { requireAuth } = require('../../middleware/auth');
 const { requireSubModuleWrite } = require('../../middleware/permissions');
 const service = require('./qhse.mpem.receptions.service');
 const notify = require('./qhse.mpem.notify');
+const { generateLotFichePdf, generateReceptionRapportPdf } = require('./qhse.mpem.reception.pdf');
 
 // Volet B — réceptions & contrôle par lot. Lecture ouverte à tout authentifié ;
 // écriture par niveau sur le sous-module 'qhse.mpem_reception'.
@@ -23,6 +24,32 @@ router.get('/:id', requireAuth, async (req, res, next) => {
     const row = await service.get(req.params.id);
     if (!row) return res.status(404).json({ error: 'Introuvable.' });
     res.json(row);
+  } catch (e) { next(e); }
+});
+
+// Rapport global de la réception (tous les lots) en PDF.
+router.get('/:id/rapport.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const rec = await service.get(req.params.id);
+    if (!rec) return res.status(404).json({ error: 'Introuvable.' });
+    const buf = await generateReceptionRapportPdf({ rec });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="rapport-reception-${rec.numero || req.params.id}.pdf"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
+// Fiche de contrôle d'un lot en PDF.
+router.get('/:id/lots/:lotId/fiche.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const rec = await service.get(req.params.id);
+    if (!rec) return res.status(404).json({ error: 'Introuvable.' });
+    const lot = (rec.lots || []).find((l) => String(l.id) === String(req.params.lotId));
+    if (!lot) return res.status(404).json({ error: 'Lot introuvable.' });
+    const buf = await generateLotFichePdf({ rec, lot });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="fiche-lot-${lot.numero_lot_fournisseur || lot.id}.pdf"`);
+    res.send(buf);
   } catch (e) { next(e); }
 });
 

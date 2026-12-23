@@ -20,10 +20,11 @@ const triVal = (b) => (b === true ? 'true' : b === false ? 'false' : '');
 // Fiche de contrôle d'un lot (composant au niveau module : pas de remount à chaque frappe).
 function LotCard({ lot, supplierId, articles, canEdit, onSaved, onDeleted }) {
   const [l, setL] = useState(lot);
+  const [analyses, setAnalyses] = useState(lot.analyses || []);
   const [qual, setQual] = useState(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
-  useEffect(() => { setL(lot); }, [lot]);
+  useEffect(() => { setL(lot); setAnalyses(lot.analyses || []); }, [lot]);
   useEffect(() => {
     if (!supplierId || !l.article_id) { setQual(null); return; }
     client.get('/qhse/mpem/receptions/qualification', { params: { supplier_id: supplierId, article_id: l.article_id } })
@@ -31,6 +32,9 @@ function LotCard({ lot, supplierId, articles, canEdit, onSaved, onDeleted }) {
   }, [supplierId, l.article_id]);
 
   const set = (patch) => setL(x => ({ ...x, ...patch }));
+  const addAnalyse = () => setAnalyses(a => [...a, { parametre: '', resultat: '', observation: '' }]);
+  const setAnalyse = (i, patch) => setAnalyses(a => a.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const removeAnalyse = (i) => setAnalyses(a => a.filter((_, j) => j !== i));
   const save = async () => {
     setErr(''); setMsg('');
     try {
@@ -41,9 +45,20 @@ function LotCard({ lot, supplierId, articles, canEdit, onSaved, onDeleted }) {
         chk_concordance: l.chk_concordance, chk_identification: l.chk_identification, chk_integrite: l.chk_integrite,
         chk_proprete: l.chk_proprete, chk_documents: l.chk_documents, chk_transport: l.chk_transport,
         controle_observation: l.controle_observation, decision: l.decision, decision_note: l.decision_note,
+        analyses: analyses.map(a => ({ parametre: a.parametre, resultat: a.resultat || null, observation: a.observation })),
       });
-      setL(r.data); setMsg('Lot enregistré.'); onSaved && onSaved(r.data);
+      setL(r.data); setAnalyses(r.data.analyses || []); setMsg('Lot enregistré.'); onSaved && onSaved(r.data);
     } catch (e) { setErr(e.response?.data?.error || 'Enregistrement impossible.'); }
+  };
+  const downloadFiche = async () => {
+    setErr('');
+    try {
+      const r = await client.get(`/qhse/mpem/receptions/${l.reception_id}/lots/${l.id}/fiche.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `fiche-lot-${l.numero_lot_fournisseur || l.id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch { setErr('Génération de la fiche PDF impossible.'); }
   };
   const del = async () => {
     if (!window.confirm('Supprimer cette fiche de contrôle (lot) ?')) return;
@@ -56,7 +71,10 @@ function LotCard({ lot, supplierId, articles, canEdit, onSaved, onDeleted }) {
     <div className="card" style={{ padding: 14, marginBottom: 12, borderLeft: '4px solid #0f766e' }}>
       <div className="form-inline" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <strong>Lot {l.numero_lot_fournisseur || `#${l.id}`}</strong>
-        <div className="form-inline" style={{ gap: 8 }}><ConfBadge v={l.conformite} /><LotStatutBadge statut={l.statut_lot} /></div>
+        <div className="form-inline" style={{ gap: 8, alignItems: 'center' }}>
+          <ConfBadge v={l.conformite} /><LotStatutBadge statut={l.statut_lot} />
+          <button type="button" className="btn btn-secondary btn-sm" onClick={downloadFiche} title="Télécharger la fiche de contrôle du lot (PDF)">📄 Fiche PDF</button>
+        </div>
       </div>
       {err && <div className="alert alert-error" style={{ marginBottom: 8 }}>{err}</div>}
       {msg && <div className="alert alert-success" style={{ marginBottom: 8 }}>{msg}</div>}
@@ -96,7 +114,28 @@ function LotCard({ lot, supplierId, articles, canEdit, onSaved, onDeleted }) {
             </div>
           ))}
         </div>
-        <div style={{ marginTop: 8 }}><label className="form-label">Observation de contrôle</label>
+        <div style={{ marginTop: 12 }}>
+          <div className="form-inline" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ color: '#0f766e' }}>Contrôle et analyse (OK / NOK)</strong>
+            {!ro && <button type="button" className="btn btn-secondary btn-sm" onClick={addAnalyse}>+ Ajouter un point</button>}
+          </div>
+          {!analyses.length && <p className="muted" style={{ margin: '6px 0 0' }}>Aucun point. Ajoutez les contrôles / analyses à vérifier (OK / NOK).</p>}
+          {analyses.map((a, i) => (
+            <div key={i} className="form-grid" style={{ gridTemplateColumns: '2fr 100px 2fr auto', gap: 8, marginTop: 6, alignItems: 'end' }}>
+              <div><label className="form-label">Point de contrôle / analyse</label>
+                <input className="form-control" disabled={ro} value={a.parametre || ''} onChange={e => setAnalyse(i, { parametre: e.target.value })} placeholder="ex. pH, Humidité, Microbiologie…" /></div>
+              <div><label className="form-label">Résultat</label>
+                <select className="form-control" disabled={ro} value={a.resultat || ''} onChange={e => setAnalyse(i, { resultat: e.target.value || '' })}>
+                  <option value="">—</option><option value="ok">OK</option><option value="nok">NOK</option>
+                </select></div>
+              <div><label className="form-label">Observation</label>
+                <input className="form-control" disabled={ro} value={a.observation || ''} onChange={e => setAnalyse(i, { observation: e.target.value })} /></div>
+              {!ro && <button type="button" className="btn btn-danger btn-sm" onClick={() => removeAnalyse(i)} title="Retirer ce point">✕</button>}
+            </div>
+          ))}
+        </div>
+
+        <div style={{ marginTop: 10 }}><label className="form-label">Observation de contrôle</label>
           <input className="form-control" disabled={ro} value={l.controle_observation || ''} onChange={e => set({ controle_observation: e.target.value })} /></div>
       </div>
 
@@ -160,6 +199,16 @@ export default function QhseMpemReceptionDetail() {
     try { await client.post(`/qhse/mpem/receptions/${id}/lots`, {}); load(); }
     catch (e) { setErr(e.response?.data?.error || 'Ajout impossible.'); }
   };
+  const downloadRapport = async () => {
+    setErr('');
+    try {
+      const r = await client.get(`/qhse/mpem/receptions/${id}/rapport.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `rapport-reception-${rec.numero || id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch { setErr('Génération du rapport PDF impossible.'); }
+  };
 
   if (!hasSubModuleLevel(user, 'qhse.mpem_reception')) return <Navigate to="/" replace />;
   if (!rec) return <div><QhseSubnav /><p className="muted" style={{ padding: 16 }}>{err || 'Chargement…'}</p></div>;
@@ -210,7 +259,10 @@ export default function QhseMpemReceptionDetail() {
 
       <div className="form-inline" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <h3 style={{ margin: 0, color: '#0f766e' }}>Fiches de contrôle par lot</h3>
-        {canEdit && <button className="btn btn-secondary btn-sm" onClick={addLot}>+ Ajouter un lot</button>}
+        <div className="form-inline" style={{ gap: 8 }}>
+          <button className="btn btn-secondary btn-sm" onClick={downloadRapport} title="Rapport global de la réception (tous les lots)">📄 Rapport (PDF)</button>
+          {canEdit && <button className="btn btn-secondary btn-sm" onClick={addLot}>+ Ajouter un lot</button>}
+        </div>
       </div>
       {!rec.lots.length && <p className="muted">Aucun lot. Ajoutez une fiche de contrôle par lot livré.</p>}
       {rec.lots.map(lot => (
