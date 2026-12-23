@@ -1,6 +1,6 @@
 // Volet B — rapports de contrôle à réception : fiche par lot et rapport global
 // d'une réception (tous lots). Documents générés en français.
-const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, PAGE_WIDTH } = require('../../utils/pdf');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, PAGE_WIDTH, MENTION_ELECTRONIQUE_QHSE } = require('../../utils/pdf');
 
 const frDate = (v) => {
   if (!v) return '—';
@@ -116,7 +116,7 @@ async function generateLotFichePdf({ rec, lot }) {
     receptionHeader(doc, rec);
     sectionTitle(doc, 'Fiche de contrôle du lot');
     drawLot(doc, lot);
-  }, { footerNote: 'Contrôle à réception — CCG Flow' });
+  }, { footerNote: 'Contrôle à réception — CCG Flow', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 // Rapport global : réception + tous ses lots.
@@ -143,7 +143,7 @@ async function generateReceptionRapportPdf({ rec }) {
         drawLot(doc, lot);
       });
     }
-  }, { footerNote: 'Rapport de contrôle à réception — CCG Flow' });
+  }, { footerNote: 'Rapport de contrôle à réception — CCG Flow', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 module.exports = { generateLotFichePdf, generateReceptionRapportPdf };
