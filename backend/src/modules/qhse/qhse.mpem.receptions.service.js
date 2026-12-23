@@ -20,7 +20,14 @@ function lotConformite(l) {
 
 const SELECT_REC = `
   SELECT r.*, s.nom AS supplier_nom, b.nom AS bu_nom,
-         (SELECT COUNT(*) FROM qhse_mpem_reception_lots l WHERE l.reception_id = r.id)::int AS nb_lots
+         (SELECT COUNT(*) FROM qhse_mpem_reception_lots l WHERE l.reception_id = r.id)::int AS nb_lots,
+         (SELECT CASE
+             WHEN COUNT(*) = 0 THEN NULL
+             WHEN COUNT(*) FILTER (WHERE l.conformite = 'non_conforme') > 0 THEN 'non_conforme'
+             WHEN COUNT(*) FILTER (WHERE l.conformite = 'conforme') = COUNT(*) THEN 'conforme'
+             ELSE 'en_attente'
+           END
+           FROM qhse_mpem_reception_lots l WHERE l.reception_id = r.id) AS conformite
     FROM qhse_mpem_receptions r
     LEFT JOIN suppliers s ON s.id = r.supplier_id
     LEFT JOIN business_units b ON b.id = r.business_unit_id`;
