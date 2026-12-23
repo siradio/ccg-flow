@@ -54,7 +54,7 @@ function renderPdf(drawFn, opts = {}) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
     drawFn(doc);
-    renderFooters(doc, opts.footerNote);
+    renderFooters(doc, opts.footerNote, opts.electronicNotice);
     doc.end();
   });
 }
@@ -189,7 +189,7 @@ function renderSignatureBlock(doc, { signatureBuffer, stampBuffer, entityNom }) 
 
 // Pied de page (mentions + numérotation), identique sur chaque page — posé une fois le document
 // entièrement dessiné, via bufferPages, pour connaître le nombre total de pages à l'avance.
-function renderFooters(doc, note = 'Document généré automatiquement') {
+function renderFooters(doc, note = 'Document généré automatiquement', electronicNotice) {
   const range = doc.bufferedPageRange();
   const legal = [COMPANY.raisonSociale, COMPANY.rccm && `RCCM ${COMPANY.rccm}`].filter(Boolean).join(' — ');
   for (let i = range.start; i < range.start + range.count; i++) {
@@ -202,6 +202,11 @@ function renderFooters(doc, note = 'Document généré automatiquement') {
     const originalBottomMargin = doc.page.margins.bottom;
     const bottom = doc.page.height - originalBottomMargin + 15;
     doc.page.margins.bottom = 0;
+    // Mention « document électronique » (ex. module QHSE) : posée au-dessus des lignes légales.
+    if (electronicNotice) {
+      doc.fontSize(7.5).font('Helvetica-Bold').fillColor(MUTED_GRAY)
+        .text(electronicNotice, 50, bottom - 11, { width: PAGE_WIDTH, align: 'center' });
+    }
     doc.fontSize(8).font('Helvetica').fillColor(MUTED_GRAY);
     doc.text(legal, 50, bottom, { width: PAGE_WIDTH, align: 'center' });
     const pageTxt = `Page ${i - range.start + 1}/${range.count}`;
@@ -498,10 +503,14 @@ async function generateExpenseAuthorizationPdf({ authorization: a, lignes = [], 
   });
 }
 
+// Mention de pied de page des documents générés électroniquement (module QHSE).
+const MENTION_ELECTRONIQUE_QHSE = 'RAPPORT/CERTIFICAT GÉNÉRÉ ÉLECTRONIQUEMENT ET VALABLE SANS SIGNATURE.';
+
 module.exports = {
   generateQuoteRequestPdf, generatePurchaseOrderPdf, generateCommercialFichePdf, generateCommandeCommercialePdf, generateEvaluationPdf,
   generateExpenseAuthorizationPdf,
   // Helpers réutilisables (ex. module Reporting) :
   renderPdf, renderLetterhead, simpleTable, money,
   BRAND_BLUE, BRAND_NAVY, MUTED_GRAY, PAGE_WIDTH,
+  MENTION_ELECTRONIQUE_QHSE,
 };

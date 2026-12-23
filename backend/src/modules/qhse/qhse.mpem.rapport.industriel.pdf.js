@@ -3,7 +3,7 @@
 // échantillon « grande quantité ». C'est le rapport GLOBAL de conformité de la qualification :
 // il reprend l'identité du dossier, l'échantillon, les résultats labo + la conclusion labo,
 // l'essai industriel (statut / conclusion / note) et la décision finale. Généré en français.
-const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY, PAGE_WIDTH } = require('../../utils/pdf');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY, PAGE_WIDTH, MENTION_ELECTRONIQUE_QHSE } = require('../../utils/pdf');
 const { frDate, critereLabel, CONF_LBL } = require('./qhse.mpem.fiche.pdf');
 
 const CONCLUSION_LBL = { conforme: 'Conforme', non_conforme: 'Non conforme' };
@@ -103,7 +103,7 @@ async function generateRapportIndustrielPdf({ dossier, resultats }) {
       + 'l\'essai industriel réalisé sur un échantillon de grande quantité. Il consolide l\'ensemble '
       + 'des contrôles de qualification de la référence pour ce fournisseur.',
       50, doc.y, { width: PAGE_WIDTH, align: 'justify' });
-  }, { footerNote: 'Rapport de conformité — CCG Flow' });
+  }, { footerNote: 'Rapport de conformité — CCG Flow', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 module.exports = { generateRapportIndustrielPdf };

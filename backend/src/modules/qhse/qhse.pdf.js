@@ -1,6 +1,6 @@
 // Bulletin d'analyse QHSE (PDF) — réutilise l'en-tête, le tableau et le pied partagés (utils/pdf.js)
 // pour hériter de l'identité visuelle CCG. Document en français.
-const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY } = require('../../utils/pdf');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY, MENTION_ELECTRONIQUE_QHSE } = require('../../utils/pdf');
 
 const CONF = { conforme: 'Conforme', non_conforme: 'Non conforme', en_attente: 'En attente', sans_spec: 'Sans spécification' };
 // Natures « sans valeur chiffrée » : on affiche le libellé à la place du résultat. Les natures mesurées
@@ -99,7 +99,7 @@ async function generateAnalysisBulletinPdf({ analysis, sample, results, techNom,
       doc.fillColor('#b5760a').text('Document provisoire — analyse non validée.');
     }
     doc.fillColor('black');
-  }, { footerNote: "Bulletin d'analyse — généré automatiquement" });
+  }, { footerNote: "Bulletin d'analyse — généré automatiquement", electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 // Colonnes partagées des tableaux de résultats (bulletin unitaire + certificat consolidé).
@@ -155,7 +155,7 @@ async function generateSampleCertificatePdf({ sample, sections, globalConformite
     doc.moveDown(0.6).fontSize(9).fillColor(MUTED_GRAY)
       .text(`Validé par ${validatorNom || '—'}${validatedAt ? ' le ' + d(validatedAt) : ''}`);
     doc.fillColor('black');
-  }, { footerNote: "Certificat d'analyse — généré automatiquement" });
+  }, { footerNote: "Certificat d'analyse — généré automatiquement", electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 // Fiche de réclamation FOURNISSEUR (PDF) — jointe à l'e-mail envoyé au fournisseur. Document en
@@ -204,7 +204,7 @@ async function generateSupplierComplaintPdf({ c, actions, logoBuffer }) {
     doc.moveDown(0.8).fontSize(9).fillColor(MUTED_GRAY)
       .text('Merci de nous retourner votre analyse et les actions correctives envisagées dans les meilleurs délais.');
     doc.fillColor('black');
-  }, { footerNote: 'Réclamation fournisseur — générée automatiquement' });
+  }, { footerNote: 'Réclamation fournisseur — générée automatiquement', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 const SUP_ACTION_COLS = [
   { label: 'Type', key: 'type', width: 75 },
@@ -289,7 +289,7 @@ async function generateAccidentDeclarationPdf({ a, logoBuffer }) {
     doc.moveDown(0.4).fontSize(8).fillColor(MUTED_GRAY)
       .text('Document confidentiel — données personnelles. Diffusion restreinte (SST / HSE / RH).');
     doc.fillColor('black');
-  }, { footerNote: 'CQ-ER 001 — Fiche de déclaration (générée automatiquement)' });
+  }, { footerNote: 'CQ-ER 001 — Fiche de déclaration (générée automatiquement)', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 module.exports = { generateAnalysisBulletinPdf, generateSampleCertificatePdf, generateSupplierComplaintPdf, generateAccidentDeclarationPdf };

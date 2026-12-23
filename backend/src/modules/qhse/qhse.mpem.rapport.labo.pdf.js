@@ -4,7 +4,7 @@
 // l'identité du dossier, l'échantillon reçu, les résultats d'analyses et la conclusion, puis
 // précise la poursuite par un échantillon industriel (grande quantité) et l'établissement
 // ultérieur d'un rapport global de conformité. Document généré en français.
-const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY, PAGE_WIDTH } = require('../../utils/pdf');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, MUTED_GRAY, PAGE_WIDTH, MENTION_ELECTRONIQUE_QHSE } = require('../../utils/pdf');
 const { frDate, critereLabel, CONF_LBL } = require('./qhse.mpem.fiche.pdf');
 
 const CONCLUSION_LBL = { conforme: 'Conforme', non_conforme: 'Non conforme' };
@@ -83,7 +83,7 @@ async function generateRapportLaboPdf({ dossier, resultats }) {
       + 'industriel (grande quantité) doit être prévu ; un rapport global de conformité sera établi '
       + 'à l\'issue de l\'essai industriel.',
       50, doc.y, { width: PAGE_WIDTH, align: 'justify' });
-  }, { footerNote: 'Rapport d\'analyse — CCG Flow' });
+  }, { footerNote: 'Rapport d\'analyse — CCG Flow', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 module.exports = { generateRapportLaboPdf };

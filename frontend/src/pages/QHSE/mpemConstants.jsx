@@ -81,3 +81,16 @@ export function ConfBadge({ v }) {
   const [lbl, c] = CONF[v] || ['—', '#9ca3af'];
   return <span style={{ color: c, fontWeight: 600, fontSize: 12 }}>{lbl}</span>;
 }
+
+// Conformité synthétisée au niveau d'une réception (Volet B) : agrège les lots.
+export const REC_CONF = {
+  conforme: ['Conforme', '#16a34a'],
+  non_conforme: ['Non conforme', '#dc2626'],
+  en_attente: ['En attente', '#d97706'],
+};
+
+export function RecConfBadge({ v }) {
+  if (!v) return <span className="muted">—</span>;
+  const [lbl, c] = REC_CONF[v] || [v, '#6b7280'];
+  return <Pill label={lbl} color={c} />;
+}

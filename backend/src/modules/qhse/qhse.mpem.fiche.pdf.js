@@ -1,6 +1,6 @@
 // Fiche de qualification fournisseur / référence (Volet A, cahier §5.7) : identité du dossier,
 // réception, résultats d'analyses et décision — document généré en français.
-const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, PAGE_WIDTH } = require('../../utils/pdf');
+const { renderPdf, renderLetterhead, simpleTable, BRAND_NAVY, PAGE_WIDTH, MENTION_ELECTRONIQUE_QHSE } = require('../../utils/pdf');
 
 const frDate = (v) => {
   if (!v) return '—';
@@ -152,7 +152,7 @@ async function generateFicheQualificationPdf({ dossier, resultats }) {
     if (dossier.decision_note) {
       doc.moveDown(0.3).font('Helvetica').fontSize(9).fillColor('black').text(`Note de décision : ${dossier.decision_note}`, 50, doc.y, { width: PAGE_WIDTH });
     }
-  }, { footerNote: 'Fiche de qualification — CCG Flow' });
+  }, { footerNote: 'Fiche de qualification — CCG Flow', electronicNotice: MENTION_ELECTRONIQUE_QHSE });
 }
 
 module.exports = { generateFicheQualificationPdf, frDate, critereLabel, CONF_LBL };
