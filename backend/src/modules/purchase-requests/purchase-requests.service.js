@@ -1,6 +1,8 @@
 const { one, all, withTransaction } = require('../../db');
 const repo = require('./purchase-requests.repository');
 const poRepo = require('../purchase-orders/purchase-orders.repository');
+const poPdf = require('../purchase-orders/purchase-orders.pdf');
+const env = require('../../config/env');
 const suppliersService = require('../referentials/suppliers.service');
 const branding = require('../referentials/entity-branding.service');
 const attachmentsService = require('../attachments/attachments.service');
@@ -655,6 +657,10 @@ async function validateStep(user, prId, commentaire) {
     await repo.updateStatusAndStep(prId, 'bon_commande_genere', null);
     await audit.logAction({ tableName: 'purchase_requests', recordId: prId, purchaseRequestId: prId, action: 'validation_dga', userId: user.id, details: { commentaire } });
     await notifications.notify(pr.requester_user_id, 'Demande validée par la DGA', `Votre demande ${pr.numero} a été validée par la DGA. Le bon de commande est définitif.`, `/purchase-requests/${prId}`);
+    // Service achat : notification « cloche » (sans e-mail générique) + e-mail dédié riche avec le
+    // bon de commande en pièce jointe. C'est le signal de fin de circuit pour lancer la commande.
+    await notifications.notifyRoleOnEntity(pr.entity_id, 'service_achat', 'Bon de commande à traiter', `La demande ${pr.numero} est validée : le bon de commande est définitif, à traiter.`, `/purchase-requests/${prId}`, { email: false });
+    await emailAchatsBonCommande(pr);
     return getFullDetail(prId);
   }
 
@@ -728,6 +734,83 @@ async function rejectStep(user, prId, commentaire) {
   return getFullDetail(prId);
 }
 
+const escapeHtml = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// Formate un montant pour l'e-mail (séparateur de milliers, devise en suffixe). Purement cosmétique.
+function fmtMontant(montant, devise) {
+  const n = Number(montant);
+  if (!Number.isFinite(n)) return '—';
+  return `${n.toLocaleString('fr-FR')} ${devise || ''}`.trim();
+}
+
+// E-mail dédié au SERVICE ACHAT quand une demande est DÉFINITIVEMENT validée (dernière validation,
+// typiquement la Direction Générale) et que le bon de commande est définitif. Objet « générique au
+// début, personnalisé à la fin » : le préfixe stable « [CCG Flow] Bon de commande à traiter »
+// permet de créer une règle de tri/redirection automatique côté Outlook, le suffixe (n° BC · objet)
+// identifie la demande. Contient les informations clés de la DA, un lien direct vers la demande dans
+// CCG Flow, et le bon de commande généré en pièce jointe (PDF). Jamais bloquant : toute erreur
+// (SMTP, PDF…) est journalisée sans interrompre le circuit (le BC reste définitif de toute façon).
+async function emailAchatsBonCommande(pr) {
+  try {
+    const poRow = await poRepo.getByPurchaseRequestId(pr.id);
+    if (!poRow) return; // pas de BC (ne devrait pas arriver à ce stade) → rien à envoyer
+    const po = await poRepo.getById(poRow.id); // version enrichie (fournisseur, entité, BU…)
+
+    // Destinataires = titulaires du rôle service_achat sur l'entité de la demande, avec e-mail.
+    const rows = await all(
+      `SELECT DISTINCT u.email FROM users u
+         JOIN user_entity_roles uer ON uer.user_id = u.id
+        WHERE u.actif = true AND uer.role_code = 'service_achat' AND uer.entity_id = $1
+          AND u.email IS NOT NULL AND btrim(u.email) <> ''`,
+      [pr.entity_id]
+    );
+    const recipients = [...new Set(rows.map(r => String(r.email).trim()).filter(Boolean))];
+    if (!recipients.length) return; // aucun agent achat avec e-mail → notification « cloche » seule
+
+    const pdfBuffer = await poPdf.buildPoPdf(po);
+    const url = env.appUrl ? `${env.appUrl}/purchase-requests/${pr.id}` : null;
+    const demandeur = [pr.requester_prenom, pr.requester_nom].filter(Boolean).join(' ') || '—';
+
+    // Préfixe stable (pour les règles Outlook) puis partie personnalisée en fin de sujet.
+    const subject = `[CCG Flow] Bon de commande à traiter — ${po.numero} · ${pr.objet || pr.numero}`;
+
+    const infos = [
+      ['Demande', pr.numero],
+      ['Bon de commande', po.numero],
+      ['Objet', pr.objet || '—'],
+      ['Entité', pr.entity_nom || pr.entity_code || '—'],
+      ['Business Unit', pr.business_unit_nom || '—'],
+      ['Fournisseur retenu', po.supplier_nom || '—'],
+      ['Montant', fmtMontant(po.montant, po.devise || pr.devise)],
+      ['Demandeur', demandeur],
+    ];
+    const rowsHtml = infos.map(([k, v]) =>
+      `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;white-space:nowrap;vertical-align:top;">${escapeHtml(k)}</td>` +
+      `<td style="padding:4px 0;color:#1f2937;font-weight:bold;">${escapeHtml(v)}</td></tr>`
+    ).join('');
+    const bodyHtml =
+      `<p>La demande d'achat <strong>${escapeHtml(pr.numero)}</strong> a été validée jusqu'au bout du circuit. ` +
+      `Le bon de commande <strong>${escapeHtml(po.numero)}</strong> est généré et joint à cet e-mail.</p>` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px 0;font-size:14px;">${rowsHtml}</table>` +
+      (url ? `<p style="margin-top:22px;"><a href="${url}" style="display:inline-block;background:#2454e0;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:6px;font-weight:bold;">Ouvrir la demande dans CCG Flow</a></p>` : '');
+    const text =
+      `La demande d'achat ${pr.numero} a été validée. Le bon de commande ${po.numero} est généré (en pièce jointe).\n\n` +
+      infos.map(([k, v]) => `${k} : ${v}`).join('\n') +
+      (url ? `\n\nOuvrir la demande : ${url}` : '');
+
+    await mailer.sendMail({
+      to: recipients.join(','),
+      subject,
+      text,
+      html: mailer.renderMailTemplate({ title: 'Nouveau bon de commande à traiter', bodyHtml }),
+      attachments: [{ filename: `${po.numero}.pdf`, content: pdfBuffer }],
+    });
+  } catch (e) {
+    console.error(`Échec e-mail « bon de commande à traiter » pour la demande ${pr?.numero || pr?.id} :`, e.message);
+  }
+}
+
 async function generatePurchaseOrder(prId, userId) {
   const pr = await repo.getById(prId);
   const lines = await repo.getLines(prId);
@@ -760,6 +843,10 @@ async function generatePurchaseOrder(prId, userId) {
   } else {
     await repo.updateStatusAndStep(prId, 'bon_commande_genere', null);
     await notifications.notify(pr.requester_user_id, 'Bon de commande généré', `Votre demande ${pr.numero} est validée : bon de commande ${po.numero} généré.`, `/purchase-requests/${prId}`);
+    // Circuit sans étape DGA : la génération du BC est terminale → c'est ici le signal de fin de
+    // circuit pour le service achat (cloche sans e-mail générique + e-mail dédié avec le BC joint).
+    await notifications.notifyRoleOnEntity(pr.entity_id, 'service_achat', 'Bon de commande à traiter', `La demande ${pr.numero} est validée : bon de commande ${po.numero} généré, à traiter.`, `/purchase-requests/${prId}`, { email: false });
+    await emailAchatsBonCommande(pr);
   }
   return getFullDetail(prId);
 }

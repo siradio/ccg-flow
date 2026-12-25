@@ -2,12 +2,9 @@ const express = require('express');
 const { requireAuth } = require('../../middleware/auth');
 const { hasAnyRoleOnEntity, requireSubModule } = require('../../middleware/permissions');
 const repo = require('./purchase-orders.repository');
-const prRepo = require('../purchase-requests/purchase-requests.repository');
-const pdf = require('../../utils/pdf');
 const mailer = require('../../utils/mailer');
 const audit = require('../audit/audit.service');
-const branding = require('../referentials/entity-branding.service');
-const settings = require('../settings/settings.service');
+const { buildPoPdf } = require('./purchase-orders.pdf');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -22,27 +19,6 @@ async function loadAuthorized(req) {
     throw err;
   }
   return po;
-}
-
-// Génère le PDF du bon de commande (partagé par l'aperçu et l'envoi par email). Utilise le branding
-// de l'entité (logo, signature, cachet) configuré en Admin -> Documents.
-async function buildPoPdf(po) {
-  const lines = await prRepo.getLines(po.purchase_request_id);
-  const images = await branding.getEntityImages(po.entity_id);
-  const fees = await repo.getFees(po.id);
-  return pdf.generatePurchaseOrderPdf({
-    purchaseOrder: { ...po, fees },
-    purchaseRequest: { numero: po.purchase_request_numero },
-    lines,
-    entityNom: po.entity_nom,
-    entityCode: po.entity_code,
-    businessUnitNom: po.business_unit_nom,
-    supplierNom: po.supplier_nom,
-    logoBuffer: images.logo,
-    signatureBuffer: images.signature,
-    stampBuffer: images.stamp,
-    decimals: await settings.getIntValue('achats_decimales', 4),
-  });
 }
 
 router.get('/:id', requireAuth, async (req, res, next) => {

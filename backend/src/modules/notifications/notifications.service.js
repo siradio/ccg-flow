@@ -5,11 +5,15 @@ const env = require('../../config/env');
 const escapeHtml = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-async function notify(userId, type, message, lien) {
+// opts.email === false : crée uniquement la notification « cloche » (in-app) sans e-mail. Utile
+// quand un e-mail dédié plus riche est envoyé par ailleurs (ex. e-mail au service achat avec le
+// bon de commande en pièce jointe) et qu'on ne veut pas d'un second e-mail générique en doublon.
+async function notify(userId, type, message, lien, opts = {}) {
   await one(
     'INSERT INTO notifications (user_id, type, message, lien) VALUES ($1,$2,$3,$4) RETURNING id',
     [userId, type, message, lien || null]
   );
+  if (opts.email === false) return;
   const user = await one('SELECT email, nom, prenom FROM users WHERE id = $1', [userId]);
   // On n'envoie l'e-mail QUE si le compte a une adresse : un `to` vide fait échouer l'envoi et
   // déclenche le coupe-circuit du mailer (60 s), ce qui priverait d'e-mail les destinataires
@@ -30,7 +34,7 @@ async function notify(userId, type, message, lien) {
 }
 
 // Notifie tous les utilisateurs détenant role_code sur entity_id (utilisé par le workflow des demandes d'achat).
-async function notifyRoleOnEntity(entityId, roleCode, type, message, lien) {
+async function notifyRoleOnEntity(entityId, roleCode, type, message, lien, opts = {}) {
   // On ne notifie QUE les vrais titulaires du rôle demandé sur cette entité. Les super_admin ne
   // sont PAS inclus : bien qu'ils puissent agir partout, ils n'ont pas à recevoir chaque
   // notification de validation d'un rôle qu'ils n'exercent pas (ex. « valider le besoin »).
@@ -41,7 +45,7 @@ async function notifyRoleOnEntity(entityId, roleCode, type, message, lien) {
     [roleCode, entityId]
   );
   for (const h of holders) {
-    await notify(h.id, type, message, lien);
+    await notify(h.id, type, message, lien, opts);
   }
 }
 
