@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import client from '../../api/client';
 import DsiSubnav from './DsiSubnav';
+import TicketAttachments from './TicketAttachments.jsx';
 import { TicketStatutBadge } from './dsiLabels.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -60,6 +61,9 @@ export default function MonTicket() {
           </div>
         )}
       </section>
+      <div style={{ maxWidth: 720 }}>
+        <TicketAttachments base={`/dsi/my/tickets/${id}`} attachments={tk.attachments || []} canEdit={!['cloture', 'annule'].includes(tk.statut)} onChange={load} />
+      </div>
     </div>
   );
 }

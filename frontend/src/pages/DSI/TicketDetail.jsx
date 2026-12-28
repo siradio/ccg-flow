@@ -5,6 +5,7 @@ import { useAuth, hasSubModuleLevel } from '../../auth/AuthContext';
 import { useConfirm } from '../../components/ConfirmProvider.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import DsiSubnav from './DsiSubnav';
+import TicketAttachments from './TicketAttachments.jsx';
 import { TicketStatutBadge, PriorityBadge, SlaBadge, NatureBadge, fmtMin } from './dsiLabels.jsx';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -128,6 +129,8 @@ export default function TicketDetail() {
               </div>
             )}
           </section>
+
+          <TicketAttachments base={`/dsi/tickets/${id}`} attachments={tk.attachments || []} canEdit={canEdit} onChange={load} />
         </div>
 
         <div>
