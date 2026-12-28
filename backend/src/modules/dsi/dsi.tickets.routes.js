@@ -1,14 +1,18 @@
 const express = require('express');
+const multer = require('multer');
 const { requireAuth } = require('../../middleware/auth');
 const { requireSubModule } = require('../../middleware/permissions');
+const { setSafeDownloadHeaders } = require('../../utils/safeDownload');
 const { all } = require('../../db');
 const repo = require('./dsi.tickets.repository');
 const svc = require('./dsi.tickets.service');
+const attSvc = require('./dsi.attachments.service');
 
 const router = express.Router();
 router.use(requireAuth);
 const canView = requireSubModule('dsi.tickets', 'consultation');
 const canEdit = requireSubModule('dsi.tickets', 'edition');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 function parseFilters(q) {
   return {
@@ -43,8 +47,28 @@ router.get('/:id', canView, async (req, res, next) => {
   try {
     const t = await repo.getById(Number(req.params.id));
     if (!t) return res.status(404).json({ error: 'Ticket introuvable.' });
-    res.json({ ...svc.withSla(t), events: await repo.events(t.id) });
+    res.json({ ...svc.withSla(t), events: await repo.events(t.id), attachments: await attSvc.list(t.id) });
   } catch (e) { next(e); }
+});
+
+// ── Pièces jointes du ticket (requête) ──────────────────────────────────────
+// Consultation/téléchargement : niveau « consultation » du sous-module tickets. Ajout/suppression :
+// niveau « édition ». Le téléchargement est borné au couple (ticket, pièce jointe) → anti-IDOR.
+router.get('/:id/attachments', canView, async (req, res, next) => {
+  try { res.json(await attSvc.list(Number(req.params.id))); } catch (e) { next(e); }
+});
+router.post('/:id/attachments', canEdit, upload.single('file'), async (req, res, next) => {
+  try { res.status(201).json(await attSvc.upload(Number(req.params.id), req.file, req.user.id)); } catch (e) { next(e); }
+});
+router.get('/:id/attachments/:attId', canView, async (req, res, next) => {
+  try {
+    const a = await attSvc.getForDownload(Number(req.params.attId), Number(req.params.id));
+    setSafeDownloadHeaders(res, a.mimetype, a.filename);
+    res.send(a.content);
+  } catch (e) { next(e); }
+});
+router.delete('/:id/attachments/:attId', canEdit, async (req, res, next) => {
+  try { res.json(await attSvc.remove(Number(req.params.attId), Number(req.params.id), req.user.id)); } catch (e) { next(e); }
 });
 
 router.post('/', canEdit, async (req, res, next) => {
