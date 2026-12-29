@@ -102,8 +102,12 @@ async function getImageBytes(id) {
 const KEYS = {
   enabled: 'login_ticker_enabled', messages: 'login_ticker_messages', speed: 'login_ticker_speed',
   from: 'login_ticker_from', to: 'login_ticker_to', variant: 'login_anim_variant',
-  accents: 'login_accent_anims',
+  accents: 'login_accent_anims', feteMessage: 'login_fete_message',
 };
+// Message de vœux affiché en ruban quand l'accent « fete » est actif. Défaut si jamais configuré ;
+// le super_admin peut le modifier (ou le vider pour masquer le ruban).
+const FETE_MESSAGE_DEFAULT = '🎆 Bonne et heureuse année 2027';
+function cleanFeteMessage(v) { return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim().slice(0, 80); }
 const SPEEDS = ['slow', 'normal', 'fast'];
 const VARIANTS = ['reseau', 'aurore', 'combine'];
 // Animations d'accent optionnelles, posées PAR-DESSUS le fond par défaut. L'ordre ici fixe l'ordre
@@ -131,13 +135,14 @@ async function getAppearance() {
   let variant = (await settings.getValue(KEYS.variant, 'combine')) || 'combine';
   if (!VARIANTS.includes(variant)) variant = 'combine';
   const accents = cleanAccents(await settings.getValue(KEYS.accents, ''));
-  return { enabled, messages, speed, from, to, variant, accents };
+  const feteMessage = cleanFeteMessage(await settings.getValue(KEYS.feteMessage, FETE_MESSAGE_DEFAULT));
+  return { enabled, messages, speed, from, to, variant, accents, feteMessage };
 }
 
 // Vue PUBLIQUE (page de connexion) : le bandeau n'est "enabled" que dans sa période d'affichage.
 async function getPublicAppearance() {
   const a = await getAppearance();
-  return { enabled: a.enabled && withinPeriod(a.from, a.to), messages: a.messages, speed: a.speed, variant: a.variant, accents: a.accents };
+  return { enabled: a.enabled && withinPeriod(a.from, a.to), messages: a.messages, speed: a.speed, variant: a.variant, accents: a.accents, feteMessage: a.feteMessage };
 }
 
 async function setAppearance(fields = {}) {
@@ -151,6 +156,7 @@ async function setAppearance(fields = {}) {
   if (fields.to !== undefined) await settings.setValue(KEYS.to, cleanDate(fields.to));
   if (fields.variant !== undefined) await settings.setValue(KEYS.variant, VARIANTS.includes(fields.variant) ? fields.variant : 'combine');
   if (fields.accents !== undefined) await settings.setValue(KEYS.accents, cleanAccents(fields.accents).join(','));
+  if (fields.feteMessage !== undefined) await settings.setValue(KEYS.feteMessage, cleanFeteMessage(fields.feteMessage));
   return getAppearance();
 }
 
