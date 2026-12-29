@@ -35,6 +35,8 @@ export default function LoginBackground() {
   // Animations d'accent optionnelles (liste de clés activées), posées par-dessus le fond par défaut.
   const [accents, setAccents] = useState([]);
   const [accentsSaved, setAccentsSaved] = useState(false);
+  // Message de vœux affiché en ruban quand l'accent « fete » est actif (vider = masquer le ruban).
+  const [feteMsg, setFeteMsg] = useState('');
 
   function load() {
     client.get('/login-backgrounds')
@@ -52,6 +54,7 @@ export default function LoginBackground() {
     setTk({ enabled: !!d.enabled, messages: (d.messages || []).join('\n'), speed: d.speed || 'normal', from: d.from || '', to: d.to || '' });
     setVariant(d.variant || 'combine');
     setAccents(Array.isArray(d.accents) ? d.accents : []);
+    setFeteMsg(d.feteMessage || '');
   }
 
   async function saveTicker() {
@@ -75,7 +78,7 @@ export default function LoginBackground() {
   }
   async function saveAccents() {
     setAccentsSaved(false);
-    const res = await client.put('/login-backgrounds/ticker', { accents });
+    const res = await client.put('/login-backgrounds/ticker', { accents, feteMessage: feteMsg });
     applyAppearance(res.data);
     setAccentsSaved(true);
   }
@@ -193,7 +196,7 @@ export default function LoginBackground() {
         <h2 style={{ marginTop: 0 }}>{t('adm.loginBg.accent.title')}</h2>
         <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 0 }}>{t('adm.loginBg.accent.intro')}</p>
         <div style={{ display: 'grid', gap: 10 }}>
-          {['wave', 'cascade', 'orbit', 'ring', 'flow'].map(key => (
+          {['wave', 'cascade', 'orbit', 'ring', 'flow', 'fete'].map(key => (
             <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
               <input type="checkbox" checked={accents.includes(key)} onChange={() => toggleAccent(key)} style={{ marginTop: 3 }} />
               <span>
@@ -203,6 +206,14 @@ export default function LoginBackground() {
             </label>
           ))}
         </div>
+        {accents.includes('fete') && (
+          <label className="field" style={{ marginTop: 14, maxWidth: 420 }}>
+            {t('adm.loginBg.accent.feteMsg')}
+            <input type="text" maxLength={80} value={feteMsg} onChange={e => { setAccentsSaved(false); setFeteMsg(e.target.value); }}
+              placeholder="🎆 Bonne et heureuse année 2027" />
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('adm.loginBg.accent.feteMsgHint')}</span>
+          </label>
+        )}
         <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
           <button type="button" className="btn btn-primary btn-sm" onClick={saveAccents}>{t('adm.loginBg.save')}</button>
           {accentsSaved && <span style={{ color: 'var(--color-success-fg, #128a54)', fontSize: 13 }}>{t('adm.common.savedShort')}</span>}

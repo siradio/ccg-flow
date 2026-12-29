@@ -20,8 +20,8 @@ router.get('/ticker', async (req, res, next) => {
 });
 router.put('/ticker', async (req, res, next) => {
   try {
-    const { enabled, messages, speed, from, to, variant, accents } = req.body || {};
-    res.json(await service.setAppearance({ enabled, messages, speed, from, to, variant, accents }));
+    const { enabled, messages, speed, from, to, variant, accents, feteMessage } = req.body || {};
+    res.json(await service.setAppearance({ enabled, messages, speed, from, to, variant, accents, feteMessage }));
   } catch (e) { next(e); }
 });
 

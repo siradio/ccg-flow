@@ -24,6 +24,22 @@ const ORBIT_STEP = 360 / REUSSIR.length;
 // Points de départ des paquets convergents (accent « flow »), dans le repère centré sur le logo.
 const FLOW_STARTS = [[-48, -26], [46, -22], [-50, 20], [48, 26], [-26, -44], [30, 42], [-52, 2], [50, -8]];
 
+// Accent « fête » (habillage de fin d'année) : feux d'artifice aux couleurs des valeurs + neige.
+// Données déterministes (constantes) pour un rendu stable. Tout se fige sous « animations réduites ».
+const FETE_BURSTS = [
+  { x: 24, y: 23, c: '#F5B301', d: 0 },
+  { x: 72, y: 19, c: '#17A2A0', d: 1.1 },
+  { x: 50, y: 42, c: '#E4442F', d: 2.1 },
+  { x: 84, y: 50, c: '#2563EB', d: 0.6 },
+];
+const FETE_SPOKES = FETE_BURSTS.flatMap(b =>
+  Array.from({ length: 14 }, (_, k) => ({ x: b.x, y: b.y, ang: +(k * 360 / 14).toFixed(1), c: b.c, d: b.d }))
+);
+const FETE_SNOW = Array.from({ length: 30 }, (_, i) => ({
+  left: ((i * 17.3) % 100).toFixed(1), top: ((i * 37) % 100).toFixed(1),
+  s: 4 + (i * 7 % 6), dur: 7 + (i % 6), delay: -(i % 9), op: (0.4 + (i % 4) * 0.12).toFixed(2),
+}));
+
 export default function Login() {
   const { login } = useAuth();
   const { t } = useI18n();
@@ -201,6 +217,10 @@ export default function Login() {
   const accents = (ticker && Array.isArray(ticker.accents)) ? ticker.accents : [];
   const hasAccent = k => accents.includes(k);
   const hasMarkAccent = hasAccent('orbit') || hasAccent('ring') || hasAccent('flow');
+  // Accent « fête » : message de vœux (ruban) + année reprise en grand, dérivée du message.
+  const feteMsg = (ticker && ticker.feteMessage) || '';
+  const feteYear = (feteMsg.match(/20\d{2}/) || [])[0] || '';
+  const showFete = hasAccent('fete') && !hasCustomBg;
 
   return (
     <div className={`login-page login-page--anim-${animVariant}${hasCustomBg ? ' login-page--custom-bg' : ''}${showTicker ? ' login-page--ticker' : ''}`}>
@@ -216,6 +236,24 @@ export default function Login() {
         <>
           <canvas ref={netRef} className="login-net" aria-hidden="true" />
           <div className="login-aurora" aria-hidden="true"><span /><span /><span /></div>
+          {hasAccent('fete') && (
+            <div className="login-fete" aria-hidden="true">
+              {feteYear && <span className="login-fete-year">{feteYear}</span>}
+              {FETE_SNOW.map((f, i) => (
+                <span key={`sn${i}`} className="login-flake"
+                  style={{ left: `${f.left}%`, top: `${f.top}%`, width: f.s, height: f.s, opacity: f.op, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s` }} />
+              ))}
+              {FETE_BURSTS.map((b, i) => (
+                <span key={`fl${i}`} className="login-flash"
+                  style={{ left: `${b.x}%`, top: `${b.y}%`, color: b.c, background: b.c, animationDelay: `${b.d}s` }} />
+              ))}
+              {FETE_SPOKES.map((s, i) => (
+                <span key={`sp${i}`} className="login-spoke" style={{ left: `${s.x}%`, top: `${s.y}%`, transform: `rotate(${s.ang}deg)` }}>
+                  <i style={{ background: s.c, boxShadow: `0 0 10px ${s.c}`, animationDelay: `${s.d}s` }} />
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
       <div style={{ position: 'absolute', top: 14, right: 16, zIndex: 5 }}><LanguageSwitcher /></div>
@@ -235,6 +273,7 @@ export default function Login() {
           </ul>
         </div>
         <div className="card login-card" style={{ width: '100%', maxWidth: mode === 'request' ? 420 : 360 }}>
+        {showFete && feteMsg && <div className="login-fete-ribbon" role="status">{feteMsg}</div>}
         {bg?.message && <div className="login-event" role="status">{bg.message}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
           <span className={`login-cardmark${hasMarkAccent ? ' login-cardmark--accent' : ''}`}>
