@@ -5,6 +5,7 @@ import { useAuth, hasModuleAccess, hasSubModuleLevel } from '../../auth/AuthCont
 import { useI18n } from '../../i18n/I18nContext';
 import Loading from '../../components/Loading';
 import EmptyState from '../../components/EmptyState';
+import { useFete } from '../../hooks/useFete';
 import { STATUS_LABELS, STATUS_ORDER, STATUS_COLORS } from '../PurchaseRequests/statusLabels.jsx';
 
 function greetingKey() {
@@ -781,6 +782,7 @@ function QhseKpiTab({ data }) {
 export default function Dashboard() {
   const { t } = useI18n();
   const { user } = useAuth();
+  const fete = useFete();
   const allowedTabs = DOMAIN_TABS.filter(tb => tb.key === 'global' || hasSubModuleLevel(user, tb.subModule));
 
   const [tab, setTab] = useState('global');
@@ -828,6 +830,16 @@ export default function Dashboard() {
     <div>
       <h1 className="page-title" style={{ marginBottom: 4 }}>{t(greetingKey())} {user?.prenom}</h1>
       <p className="page-subtitle" style={{ marginBottom: 20 }}>{t('dash.subtitle')}</p>
+
+      {fete.active && fete.message && (
+        <div className="fete-greeting" role="status">
+          <span className="fete-greeting-emoji" aria-hidden="true">🎉</span>
+          <span>
+            <strong>{fete.message}</strong>
+            <span className="fete-greeting-sub">{t('dash.fete.subtitle')}</span>
+          </span>
+        </div>
+      )}
 
       <nav className="subnav">
         {allowedTabs.map(tb => (
