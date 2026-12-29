@@ -1064,8 +1064,8 @@ a.kpi-tile:hover {
 }
 /* Grand millésime lumineux (ex. 2027), repris du message de vœux, posé derrière la carte. */
 .login-fete-year {
-  position: absolute; top: 7%; left: 50%; transform: translateX(-50%);
-  font-family: var(--font-sans); font-weight: 800; font-size: clamp(48px, 9vw, 96px);
+  position: absolute; top: 1.5%; left: 50%; transform: translateX(-50%);
+  font-family: var(--font-sans); font-weight: 800; font-size: clamp(40px, 7.5vw, 82px);
   letter-spacing: 4px; color: #f5b301; opacity: 0.9; user-select: none;
   text-shadow: 0 0 22px rgba(245, 179, 1, 0.4);
 }
