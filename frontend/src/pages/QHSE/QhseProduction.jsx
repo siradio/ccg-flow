@@ -70,11 +70,12 @@ export default function QhseProduction() {
     return true;
   });
 
-  // ── Regroupement par n° de lot ───────────────────────────────────────────────────────────────
+  // ── Regroupement par n° de lot + produit ─────────────────────────────────────────────────────
+  // Un même n° de lot peut être réutilisé sur des produits différents : on les garde distincts.
   const map = new Map();
   for (const c of filtered) {
     const lot = (c.numero_lot || '').trim();
-    const key = lot || '__nolot__';
+    const key = `${lot || '__nolot__'}|p${c.product_id ?? '?'}`;
     if (!map.has(key)) map.set(key, { key, lot, items: [] });
     map.get(key).items.push(c);
   }
