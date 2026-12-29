@@ -193,7 +193,7 @@ export default function LoginBackground() {
         <h2 style={{ marginTop: 0 }}>{t('adm.loginBg.accent.title')}</h2>
         <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 0 }}>{t('adm.loginBg.accent.intro')}</p>
         <div style={{ display: 'grid', gap: 10 }}>
-          {['wave', 'cascade', 'orbit', 'ring', 'flow'].map(key => (
+          {['wave', 'cascade', 'orbit', 'ring', 'flow', 'fete'].map(key => (
             <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
               <input type="checkbox" checked={accents.includes(key)} onChange={() => toggleAccent(key)} style={{ marginTop: 3 }} />
               <span>

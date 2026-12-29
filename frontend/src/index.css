@@ -1033,6 +1033,36 @@ a.kpi-tile:hover {
   100% { transform: translate(0, 0) scale(0.4); opacity: 0; }
 }
 
+/* fete — habillage de fin d'année : neige + feux d'artifice, posés PAR-DESSUS le fond par défaut.
+   Calque plein écran derrière la carte (z-index 1). Tout se fige sous « animations réduites ». */
+.login-fete { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.login-fete .login-flake { position: absolute; border-radius: 50%; background: radial-gradient(circle, #fff 45%, rgba(255, 255, 255, 0.4)); box-shadow: 0 0 7px rgba(255, 255, 255, 0.6); }
+.login-fete .login-spoke { position: absolute; width: 2px; height: 2px; }
+.login-fete .login-spoke i { position: absolute; left: 0; top: 0; width: 6px; height: 6px; border-radius: 50%; opacity: 0; }
+.login-fete .login-flash { position: absolute; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-fete .login-flake { animation: loginSnow linear infinite; }
+  .login-fete .login-spoke i { animation: loginBurst 2.4s ease-out infinite; }
+  .login-fete .login-flash { animation: loginFlash 3.4s ease-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-fete .login-spoke i { opacity: 0.85; transform: translateY(-52px) scale(0.6); }
+  .login-fete .login-flash { opacity: 0.5; box-shadow: 0 0 14px 4px currentColor; }
+}
+@keyframes loginSnow { to { transform: translateY(105vh); } }
+@keyframes loginBurst {
+  0% { transform: translateY(0) scale(1.1); opacity: 0; }
+  8% { opacity: 1; }
+  68% { transform: translateY(-66px) scale(0.6); opacity: 1; }
+  100% { transform: translateY(-80px) scale(0.1); opacity: 0; }
+}
+@keyframes loginFlash {
+  0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.9; box-shadow: 0 0 0 0 currentColor; }
+  14% { opacity: 0.9; }
+  50% { transform: translate(-50%, -50%) scale(1); opacity: 0; box-shadow: 0 0 22px 7px currentColor; }
+  100% { opacity: 0; }
+}
+
 /* La carte et le panneau marque passent au-dessus du fond animé. */
 .login-page .login-shell { position: relative; z-index: 2; }
 .login-page--ticker { padding-bottom: 48px; }

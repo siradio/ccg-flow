@@ -108,7 +108,7 @@ const SPEEDS = ['slow', 'normal', 'fast'];
 const VARIANTS = ['reseau', 'aurore', 'combine'];
 // Animations d'accent optionnelles, posées PAR-DESSUS le fond par défaut. L'ordre ici fixe l'ordre
 // d'affichage dans l'écran d'admin.
-const ACCENTS = ['orbit', 'ring', 'flow', 'wave', 'cascade'];
+const ACCENTS = ['orbit', 'ring', 'flow', 'wave', 'cascade', 'fete'];
 
 function cleanAccents(v) {
   const list = Array.isArray(v) ? v : String(v || '').split(',');
