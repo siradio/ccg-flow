@@ -97,6 +97,11 @@ export default function QhseDashboard() {
   const tExp = tauxConformite(d.expeditions.parConformite);
   const confData = toPie(d.analyses.parConformite, k => t('qhse.conf.' + k));
   const lotsData = toPie(d.lots, k => (t('qhse.dec.' + k).startsWith('qhse.') ? k : t('qhse.dec.' + k)));
+  // Taux de libération des lots = part des lots « libérés » parmi tous les lots ayant reçu une
+  // décision qualité (libéré / bloqué / rebut / dérogation). Calculé sur d.lots (produits finis).
+  const lotsDecides = Object.values(d.lots || {}).reduce((a, b) => a + (b || 0), 0);
+  const lotsLiberes = (d.lots && d.lots.libere) || 0;
+  const tLib = lotsDecides ? Math.round((lotsLiberes / lotsDecides) * 100) : null;
   const graviteData = (d.nc.parGravite || []).map(x => ({ name: x.k, value: x.n }));
   const niveauData = toPie(d.sstRisks?.parNiveau, k => t('qhse.sstniv.' + k));
   const accTypeData = toPie(d.sstAccidents?.parType, k => t('qhse.ssttype.' + k));
@@ -146,6 +151,9 @@ export default function QhseDashboard() {
           hint={tProd == null ? '—' : `${tProd}% ${t('qhse.dash.conformes')}`} tone={tProd == null ? null : tProd >= 90 ? 'good' : 'warn'} />
         <Tile label={t('qhse.dash.expeditions')} value={d.expeditions.total}
           hint={tExp == null ? '—' : `${tExp}% ${t('qhse.dash.conformes')}`} tone={tExp == null ? null : tExp >= 90 ? 'good' : 'warn'} />
+        <Tile label={t('qhse.dash.tauxLiberation')} value={tLib == null ? '—' : `${tLib}%`}
+          hint={tLib == null ? t('qhse.dash.noLots') : `${lotsLiberes}/${lotsDecides} ${t('qhse.dash.liberes')}`}
+          tone={tLib == null ? null : tLib >= 90 ? 'good' : tLib >= 70 ? 'warn' : 'bad'} />
         <Tile label={t('qhse.dash.ncOuvertes')} value={d.nc.ouvertes} hint={`${d.nc.total} ${t('qhse.dash.total')}`} tone={d.nc.ouvertes > 0 ? 'warn' : 'good'} />
         <Tile label={t('qhse.dash.capaRetard')} value={d.capaRetard.length} tone={d.capaRetard.length > 0 ? 'bad' : 'good'} />
       </div>
