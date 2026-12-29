@@ -8,6 +8,7 @@ import InstallPWA from './InstallPWA';
 import LanguageSwitcher from './LanguageSwitcher';
 import IdleTimeout from './IdleTimeout';
 import AssistantWidget from './AssistantWidget';
+import FeteBurst from './FeteBurst';
 import ImpersonationBanner from './ImpersonationBanner';
 import { useI18n } from '../i18n/I18nContext';
 import { hasRhSelfService } from './RequireRh';
@@ -191,6 +192,7 @@ export default function Layout() {
       {/* Assistant « CCG Flow » — compagnon flottant (nouveautés + FAQ), visible pour tout
           utilisateur connecté, sans octroi de sous-module (comme l'onglet Outils). */}
       <AssistantWidget />
+      <FeteBurst />
     </div>
   );
 }

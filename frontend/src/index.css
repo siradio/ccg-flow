@@ -1085,6 +1085,28 @@ a.kpi-tile:hover {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35); z-index: 3;
 }
 
+/* ─── Habillage de fête DANS l'appli connectée ────────────────────────────────────────────────
+   Paillettes déclenchées une fois par session (quelques secondes) + bandeau de vœux sur l'accueil.
+   Décoratif et non bloquant ; les paillettes se figent sous « animations réduites ». */
+.fete-burst { position: fixed; inset: 0; z-index: 4000; pointer-events: none; overflow: hidden; }
+.fete-burst .glit { position: absolute; top: -16px; border-radius: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .fete-burst .glit { animation: feteGlitFall linear infinite; }
+}
+@keyframes feteGlitFall {
+  0% { transform: translateY(-16px) rotate(0deg); }
+  100% { transform: translateY(105vh) rotate(420deg); }
+}
+.fete-greeting {
+  display: flex; align-items: center; gap: 12px;
+  background: linear-gradient(90deg, #8e44ad, #2454e0); color: #fff;
+  border-radius: 12px; padding: 14px 18px; margin-bottom: 20px;
+  box-shadow: 0 8px 22px rgba(37, 84, 224, 0.25);
+}
+.fete-greeting-emoji { font-size: 22px; line-height: 1; }
+.fete-greeting strong { display: block; font-size: 15px; }
+.fete-greeting-sub { display: block; font-size: 12.5px; opacity: 0.9; margin-top: 2px; }
+
 /* La carte et le panneau marque passent au-dessus du fond animé. */
 .login-page .login-shell { position: relative; z-index: 2; }
 .login-page--ticker { padding-bottom: 48px; }
