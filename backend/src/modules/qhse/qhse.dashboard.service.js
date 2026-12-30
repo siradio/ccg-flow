@@ -158,6 +158,31 @@ async function getDashboard(filters = {}) {
     lots[r.k] = r.n;
   }
 
+  // Taux de libération des lots : calculé sur les DÉCISIONS de libération (qhse_lot_releases),
+  // c.-à-d. la MÊME population que l'écran « Libération des lots » — lots de stock ET lots analysés
+  // HORS STOCK (product_id + numero_lot), dont le statut n'est pas porté par stock_lots. On prend la
+  // DERNIÈRE décision par lot. Transverse : qhse_lot_releases ne porte ni entité ni BU (comme le
+  // module Libération et les cartes TF/TG), donc non filtré par entité/BU/période. Best-effort.
+  let liberation = { total: 0, liberes: 0, bloques: 0, rebuts: 0, derogations: 0 };
+  try {
+    const r = await one(
+      `WITH keyed AS (
+         SELECT decision, created_at, id,
+                COALESCE('s' || stock_lot_id::text,
+                         'p' || COALESCE(product_id::text, '?') || '|' || COALESCE(numero_lot, '')) AS lot_key
+           FROM qhse_lot_releases
+       ), latest AS (
+         SELECT DISTINCT ON (lot_key) decision FROM keyed ORDER BY lot_key, created_at DESC, id DESC
+       )
+       SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE decision = 'libere')::int AS liberes,
+              COUNT(*) FILTER (WHERE decision = 'bloque')::int AS bloques,
+              COUNT(*) FILTER (WHERE decision = 'rebut')::int AS rebuts,
+              COUNT(*) FILTER (WHERE decision = 'derogation')::int AS derogations
+         FROM latest`);
+    liberation = { total: r.total, liberes: r.liberes, bloques: r.bloques, rebuts: r.rebuts, derogations: r.derogations };
+  } catch (e) { console.error('[qhse.dashboard] taux de libération indisponible:', e.message); }
+
   // ── Volet HYGIÈNE (inspections) — indicateurs complets ───────────────────────────────────────
   const fHyFlux = cond(filters, '', { date: true });
   const fHyFluxI = cond(filters, 'i', { date: true });
@@ -292,7 +317,7 @@ async function getDashboard(filters = {}) {
       from: filters.from || null, to: filters.to || null,
       entityId: filters.entityId || null, businessUnitId: filters.businessUnitId || null,
     },
-    analyses, production, expeditions, nc, capaRetard, ncOuvertes, lots, hygiene, tendance,
+    analyses, production, expeditions, nc, capaRetard, ncOuvertes, lots, liberation, hygiene, tendance,
     complaints, audits, metrologie, sstRisks, sstAccidents, sstIndicateurs, documents, actions,
     equipementsAVerifier, actionsRetard, documentsAReviser, mpem,
   };
