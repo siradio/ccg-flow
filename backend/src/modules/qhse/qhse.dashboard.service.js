@@ -96,9 +96,29 @@ async function getDashboard(filters = {}) {
     parConformite: await countBy('qhse_analyses', 'conformite', fAna),
   };
   const fProd = cond(filters, '', { date: true });
+  const prodWhere = fProd.where ? 'WHERE ' + fProd.where : '';
+  // Agrégation PAR LOT (produit + n° de lot, comme la liste « Contrôles de production ») : la tuile
+  // du tableau de bord compte des LOTS contrôlés (pas des saisies/paramètres) et le taux se calcule
+  // sur les lots. Un lot est (non) conforme selon la PIRE conformité de ses saisies
+  // (non_conforme > en_attente > conforme > sans_spec). Les saisies sans n° de lot d'un même produit
+  // sont regroupées (bucket « sans lot »), comme dans la liste.
+  const prodLots = await one(
+    `WITH lot_conf AS (
+       SELECT MAX(CASE conformite WHEN 'non_conforme' THEN 3 WHEN 'en_attente' THEN 2
+                                  WHEN 'conforme' THEN 1 WHEN 'sans_spec' THEN 0 ELSE -1 END) AS rnk
+         FROM qhse_production_controls
+         ${prodWhere}
+        GROUP BY product_id, COALESCE(NULLIF(btrim(numero_lot), ''), '__nolot__')
+     )
+     SELECT COUNT(*)::int AS lots,
+            COUNT(*) FILTER (WHERE rnk = 1)::int AS conformes,
+            COUNT(*) FILTER (WHERE rnk = 3)::int AS non_conformes
+       FROM lot_conf`, fProd.params);
   const production = {
-    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_production_controls ${fProd.where ? 'WHERE ' + fProd.where : ''}`, fProd.params),
+    total: await scalar(`SELECT COUNT(*)::int AS n FROM qhse_production_controls ${prodWhere}`, fProd.params),
+    lots: prodLots.lots,
     parConformite: await countBy('qhse_production_controls', 'conformite', fProd),
+    parConformiteLots: { conforme: prodLots.conformes, non_conforme: prodLots.non_conformes },
   };
   const fExp = cond(filters, '', { date: true });
   const expeditions = {
