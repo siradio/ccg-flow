@@ -98,9 +98,10 @@ export default function QhseDashboard() {
   const confData = toPie(d.analyses.parConformite, k => t('qhse.conf.' + k));
   const lotsData = toPie(d.lots, k => (t('qhse.dec.' + k).startsWith('qhse.') ? k : t('qhse.dec.' + k)));
   // Taux de libération des lots = part des lots « libérés » parmi tous les lots ayant reçu une
-  // décision qualité (libéré / bloqué / rebut / dérogation). Calculé sur d.lots (produits finis).
-  const lotsDecides = Object.values(d.lots || {}).reduce((a, b) => a + (b || 0), 0);
-  const lotsLiberes = (d.lots && d.lots.libere) || 0;
+  // décision qualité (libéré / bloqué / rebut / dérogation). Calculé sur les DÉCISIONS de libération
+  // (d.liberation, même population que l'écran « Libération des lots » : lots de stock ET hors stock).
+  const lotsDecides = (d.liberation && d.liberation.total) || 0;
+  const lotsLiberes = (d.liberation && d.liberation.liberes) || 0;
   const tLib = lotsDecides ? Math.round((lotsLiberes / lotsDecides) * 100) : null;
   const graviteData = (d.nc.parGravite || []).map(x => ({ name: x.k, value: x.n }));
   const niveauData = toPie(d.sstRisks?.parNiveau, k => t('qhse.sstniv.' + k));
