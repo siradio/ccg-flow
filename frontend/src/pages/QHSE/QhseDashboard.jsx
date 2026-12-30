@@ -93,7 +93,7 @@ export default function QhseDashboard() {
   if (!d) return <div><QhseSubnav /><p style={{ padding: 16 }}>{t('common.loading') || '…'}</p></div>;
 
   const tAna = tauxConformite(d.analyses.parConformite);
-  const tProd = tauxConformite(d.production.parConformite);
+  const tProd = tauxConformite(d.production.parConformiteLots || d.production.parConformite);
   const tExp = tauxConformite(d.expeditions.parConformite);
   const confData = toPie(d.analyses.parConformite, k => t('qhse.conf.' + k));
   const lotsData = toPie(d.lots, k => (t('qhse.dec.' + k).startsWith('qhse.') ? k : t('qhse.dec.' + k)));
@@ -148,7 +148,7 @@ export default function QhseDashboard() {
         <Tile label={t('qhse.dash.lotsAnalyses')} value={d.analyses.lots ?? d.analyses.total}
           hint={tAna == null ? t('qhse.dash.noVerdict') : `${tAna}% ${t('qhse.dash.conformes')}`}
           tone={tAna == null ? null : tAna >= 90 ? 'good' : tAna >= 70 ? 'warn' : 'bad'} />
-        <Tile label={t('qhse.dash.production')} value={d.production.total}
+        <Tile label={t('qhse.dash.production')} value={d.production.lots ?? d.production.total}
           hint={tProd == null ? '—' : `${tProd}% ${t('qhse.dash.conformes')}`} tone={tProd == null ? null : tProd >= 90 ? 'good' : 'warn'} />
         <Tile label={t('qhse.dash.expeditions')} value={d.expeditions.total}
           hint={tExp == null ? '—' : `${tExp}% ${t('qhse.dash.conformes')}`} tone={tExp == null ? null : tExp >= 90 ? 'good' : 'warn'} />
