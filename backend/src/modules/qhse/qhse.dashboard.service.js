@@ -158,14 +158,17 @@ async function getDashboard(filters = {}) {
     lots[r.k] = r.n;
   }
 
-  // Taux de libération des lots : calculé sur les DÉCISIONS de libération (qhse_lot_releases),
-  // c.-à-d. la MÊME population que l'écran « Libération des lots » — lots de stock ET lots analysés
-  // HORS STOCK (product_id + numero_lot), dont le statut n'est pas porté par stock_lots. On prend la
-  // DERNIÈRE décision par lot. Transverse : qhse_lot_releases ne porte ni entité ni BU (comme le
-  // module Libération et les cartes TF/TG), donc non filtré par entité/BU/période. Best-effort.
-  let liberation = { total: 0, liberes: 0, bloques: 0, rebuts: 0, derogations: 0 };
+  // Taux de libération des lots : agrège DEUX populations de lots statués.
+  //  • Produit fini (PF) : les DÉCISIONS de libération (qhse_lot_releases) — même population que
+  //    l'écran « Libération des lots », lots de stock ET lots analysés HORS STOCK
+  //    (product_id + numero_lot) ; on prend la DERNIÈRE décision par lot.
+  //  • Matières premières / emballages (MP/EM) : les lots de réception (qhse_mpem_reception_lots)
+  //    dont le statut est décidé (libere | bloque | rejete | derogation).
+  // Transverse : ces tables ne portent pas d'entité/BU exploitable ici (comme le module Libération
+  // et les cartes TF/TG), donc non filtré par entité/BU/période. Chaque sous-calcul best-effort.
+  let liberation = { total: 0, liberes: 0, pf: { total: 0, liberes: 0 }, mpem: { total: 0, liberes: 0 } };
   try {
-    const r = await one(
+    const pf = await one(
       `WITH keyed AS (
          SELECT decision, created_at, id,
                 COALESCE('s' || stock_lot_id::text,
@@ -175,12 +178,21 @@ async function getDashboard(filters = {}) {
          SELECT DISTINCT ON (lot_key) decision FROM keyed ORDER BY lot_key, created_at DESC, id DESC
        )
        SELECT COUNT(*)::int AS total,
-              COUNT(*) FILTER (WHERE decision = 'libere')::int AS liberes,
-              COUNT(*) FILTER (WHERE decision = 'bloque')::int AS bloques,
-              COUNT(*) FILTER (WHERE decision = 'rebut')::int AS rebuts,
-              COUNT(*) FILTER (WHERE decision = 'derogation')::int AS derogations
+              COUNT(*) FILTER (WHERE decision = 'libere')::int AS liberes
          FROM latest`);
-    liberation = { total: r.total, liberes: r.liberes, bloques: r.bloques, rebuts: r.rebuts, derogations: r.derogations };
+    let mpem = { total: 0, liberes: 0 };
+    try {
+      mpem = await one(
+        `SELECT COUNT(*) FILTER (WHERE statut_lot IN ('libere','bloque','rejete','derogation'))::int AS total,
+                COUNT(*) FILTER (WHERE statut_lot = 'libere')::int AS liberes
+           FROM qhse_mpem_reception_lots`);
+    } catch (e) { console.error('[qhse.dashboard] lots MP/EM indisponibles:', e.message); }
+    liberation = {
+      total: (pf.total || 0) + (mpem.total || 0),
+      liberes: (pf.liberes || 0) + (mpem.liberes || 0),
+      pf: { total: pf.total || 0, liberes: pf.liberes || 0 },
+      mpem: { total: mpem.total || 0, liberes: mpem.liberes || 0 },
+    };
   } catch (e) { console.error('[qhse.dashboard] taux de libération indisponible:', e.message); }
 
   // ── Volet HYGIÈNE (inspections) — indicateurs complets ───────────────────────────────────────
